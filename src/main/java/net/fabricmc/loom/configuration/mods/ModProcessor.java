@@ -52,6 +52,7 @@ import dev.architectury.loom.util.Stopwatch;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.attributes.Usage;
+import org.gradle.api.provider.Provider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -86,10 +87,10 @@ public class ModProcessor {
 	private static final Pattern COPY_CONFIGURATION_PATTERN = Pattern.compile("^(.+)Copy[0-9]*$");
 
 	private final Project project;
-	private final Configuration sourceConfiguration;
+	private final Provider<? extends Configuration> sourceConfiguration;
 	private final ServiceFactory serviceFactory;
 
-	public ModProcessor(Project project, Configuration sourceConfiguration, ServiceFactory serviceFactory) {
+	public ModProcessor(Project project, Provider<? extends Configuration> sourceConfiguration, ServiceFactory serviceFactory) {
 		this.project = project;
 		this.sourceConfiguration = sourceConfiguration;
 		this.serviceFactory = serviceFactory;
@@ -107,8 +108,8 @@ public class ModProcessor {
 	// Creates a human-readable descriptive string for the configuration.
 	// This consists primarily of the name with any copy suffixes stripped
 	// (they're not informative), and the usage attribute if present.
-	private String describeConfiguration(Configuration configuration) {
-		String description = configuration.getName();
+	private String describeConfiguration(Provider<? extends Configuration> configuration) {
+		String description = configuration.get().getName();
 		final Matcher copyMatcher = COPY_CONFIGURATION_PATTERN.matcher(description);
 
 		// If we find a copy suffix, remove it.
@@ -122,7 +123,7 @@ public class ModProcessor {
 		}
 
 		// Add the usage if present, e.g. "modImplementation (java-api)"
-		final Usage usage = configuration.getAttributes().getAttribute(Usage.USAGE_ATTRIBUTE);
+		final Usage usage = configuration.get().getAttributes().getAttribute(Usage.USAGE_ATTRIBUTE);
 
 		if (usage != null) {
 			description += " (" + usage.getName() + ")";
@@ -173,7 +174,6 @@ public class ModProcessor {
 		final MappingConfiguration mappingConfiguration = extension.getMappingConfiguration();
 
 		MappingsNamespace productionNamespace = extension.getProductionNamespaceEnum().get();
-		String fromM = productionNamespace.toString();
 		Stopwatch stopwatch = Stopwatch.createStarted();
 
 		Set<String> knownIndyBsms = new HashSet<>(extension.getKnownIndyBsms().get());
@@ -188,9 +188,9 @@ public class ModProcessor {
 
 		TinyRemapper.Builder builder = TinyRemapper.newRemapper(TinyRemapperLoggerAdapter.INSTANCE)
 				.withKnownIndyBsm(knownIndyBsms)
-				.withMappings(TinyRemapperHelper.create(mappings, fromM, toM, false))
+				.withMappings(TinyRemapperHelper.create(mappings, productionNamespace.toString(), toM, true, true))
 				.renameInvalidLocals(false)
-				.extraAnalyzeVisitor(AccessWidenerAnalyzeVisitorProvider.createFromMods(fromM, remapList, extension.getPlatform().get()));
+				.extraAnalyzeVisitor(AccessWidenerAnalyzeVisitorProvider.createFromMods(productionNamespace.toString(), remapList, extension.getPlatform().get()));
 
 		final KotlinClasspathService kotlinClasspathService = serviceFactory.getOrNull(KotlinClasspathService.createOptions(project));
 		KotlinRemapperClassloader kotlinRemapperClassloader = null;
@@ -278,7 +278,7 @@ public class ModProcessor {
 			}
 		}
 
-		project.getLogger().lifecycle(":remapped {} mods ({} -> {}) in {}", remapList.size(), fromM, toM, stopwatch.stop());
+		project.getLogger().lifecycle(":remapped {} mods ({} -> {}) in {}", remapList.size(), productionNamespace.toString(), toM, stopwatch.stop());
 
 		for (ModDependency dependency : remapList) {
 			outputConsumerMap.get(dependency).close();
@@ -302,13 +302,14 @@ public class ModProcessor {
 			if (extension.isForgeLike()) {
 				if (extension.isNeoForge()) {
 					// NeoForge: Fully map ATs
-					NeoForgeModDependencies.remapAts(output, mappings, fromM, toM);
+					NeoForgeModDependencies.remapAts(output, mappings, productionNamespace.toString(), toM);
 				} else {
 					// Forge: only map class names, the rest are mapped srg -> named at runtime
 					AtClassRemapper.remap(project, output, mappings);
 				}
 
-				CoreModClassRemapper.remapJar(project, extension.getPlatform().get(), output, mappings);
+				final boolean runtimeMojang = extension.getForgeProvider().usesMojangAtRuntime();
+				CoreModClassRemapper.remapJar(project, runtimeMojang, output, mappings);
 			}
 
 			dependency.copyToCache(project, output, null);

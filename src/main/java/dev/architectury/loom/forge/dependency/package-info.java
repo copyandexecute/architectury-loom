@@ -22,4 +22,7 @@
  * SOFTWARE.
  */
 
+@NullMarked
 package dev.architectury.loom.forge.dependency;
+
+import org.jspecify.annotations.NullMarked;

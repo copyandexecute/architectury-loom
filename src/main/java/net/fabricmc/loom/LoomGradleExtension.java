@@ -204,6 +204,10 @@ public interface LoomGradleExtension extends LoomGradleExtensionAPI {
 		return isForgeLike() && !isLegacyForge();
 	}
 
+	default boolean isUnobfuscatedForge() {
+		return isForgeLike() && getProductionNamespace().get().equals(MappingsNamespace.OFFICIAL.toString());
+	}
+
 	DependencyProviders getDependencyProviders();
 
 	void setDependencyProviders(DependencyProviders dependencyProviders);

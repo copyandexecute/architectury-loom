@@ -61,13 +61,13 @@ public final class LibraryContext {
 		return versionMeta.libraries().stream().filter(library -> library.name().startsWith("org.lwjgl:lwjgl:")).anyMatch(library -> {
 			final String[] split = library.name().split(":");
 
-			if (split.length != 3) {
+			if (split.length < 3) {
 				return false;
 			}
 
-			final String version = split[2];
+			final String numericVersion = split[2].split("-", 2)[0];
 
-			final int[] versionSplit = Arrays.stream(version.split("\\."))
+			final int[] versionSplit = Arrays.stream(numericVersion.split("\\."))
 					.mapToInt(Integer::parseInt)
 					.toArray();
 

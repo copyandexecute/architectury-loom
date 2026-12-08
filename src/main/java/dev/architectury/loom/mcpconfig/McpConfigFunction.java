@@ -27,7 +27,6 @@ package dev.architectury.loom.mcpconfig;
 import java.io.IOException;
 import java.io.Serializable;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import com.google.gson.JsonArray;
@@ -41,35 +40,28 @@ import org.jspecify.annotations.Nullable;
 /**
  * An executable program for {@linkplain McpConfigStep steps}.
  *
- * @param classpath the Gradle-style dependency strings of the program
+ * @param version the Gradle-style dependency string of the program
  * @param args    the command-line arguments
  * @param jvmArgs the JVM arguments
  * @param repo    the Maven repository to download the dependency from, or {@code null} if not specified
  */
-public record McpConfigFunction(@Nullable String mainClass, List<String> classpath, List<ConfigValue> args, List<ConfigValue> jvmArgs, @Nullable String repo) implements Serializable {
-	private static final String MAIN_CLASS_KEY = "main_class";
-	private static final String CLASSPATH_KEY = "classpath";
+public record McpConfigFunction(String version, List<ConfigValue> args, List<ConfigValue> jvmArgs, @Nullable String repo) implements Serializable {
 	private static final String VERSION_KEY = "version";
+	private static final String CLASSPATH_KEY = "classpath";
 	private static final String ARGS_KEY = "args";
 	private static final String JVM_ARGS_KEY = "jvmargs";
 	private static final String REPO_KEY = "repo";
 
-	public List<Path> download(StepLogic.SetupContext executionContext) throws IOException {
-		List<Path> paths = new ArrayList<>(classpath.size());
-
-		for (String dependency : classpath) {
-			if (repo != null) {
-				paths.add(executionContext.downloadFile(getDownloadUrl(dependency)));
-			} else {
-				paths.add(executionContext.downloadDependency(dependency));
-			}
+	public Path download(StepLogic.SetupContext executionContext) throws IOException {
+		if (repo != null) {
+			return executionContext.downloadFile(getDownloadUrl());
+		} else {
+			return executionContext.downloadDependency(version);
 		}
-
-		return paths;
 	}
 
-	private String getDownloadUrl(String dependency) {
-		String[] parts = dependency.split(":");
+	private String getDownloadUrl() {
+		String[] parts = version.split(":");
 		StringBuilder builder = new StringBuilder();
 		builder.append(repo);
 		// Group:
@@ -91,22 +83,22 @@ public record McpConfigFunction(@Nullable String mainClass, List<String> classpa
 	}
 
 	public static McpConfigFunction fromJson(JsonObject json) {
-		String mainClass = json.has(MAIN_CLASS_KEY) ? json.get(MAIN_CLASS_KEY).getAsString() : null;
-		List<String> classpath = new ArrayList<>();
+		String version;
 
-		if (json.has(CLASSPATH_KEY)) {
-			for (JsonElement dependency : json.getAsJsonArray(CLASSPATH_KEY)) {
-				classpath.add(dependency.getAsString());
-			}
+		if (json.has(VERSION_KEY)) {
+			version = json.get(VERSION_KEY).getAsString();
+		} else if (json.has(CLASSPATH_KEY)) {
+			// Spec 6+: uses classpath array instead of version string
+			version = json.getAsJsonArray(CLASSPATH_KEY).get(0).getAsString();
 		} else {
-			classpath.add(json.get(VERSION_KEY).getAsString());
+			throw new IllegalArgumentException("MCP config function has neither 'version' nor 'classpath'");
 		}
 
 		List<ConfigValue> args = json.has(ARGS_KEY) ? configValuesFromJson(json.getAsJsonArray(ARGS_KEY)) : List.of();
 		List<ConfigValue> jvmArgs = json.has(JVM_ARGS_KEY) ? configValuesFromJson(json.getAsJsonArray(JVM_ARGS_KEY)) : List.of();
-		JsonElement repoJson = json.get(REPO_KEY);
+		@Nullable JsonElement repoJson = json.get(REPO_KEY);
 		@Nullable String repo = repoJson != null && repoJson.isJsonPrimitive() ? repoJson.getAsString() : null;
-		return new McpConfigFunction(mainClass, classpath, args, jvmArgs, repo);
+		return new McpConfigFunction(version, args, jvmArgs, repo);
 	}
 
 	private static List<ConfigValue> configValuesFromJson(JsonArray json) {

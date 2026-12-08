@@ -157,16 +157,14 @@ public class MinecraftPatchedProvider {
 
 		minecraftProvider.setJarPrefix(patchId);
 
-		final String intermediateId = getExtension().isNeoForge() ? "mojang" : "srg";
+		final String intermediateId = getExtension().isNeoForge()
+				? (getExtension().isUnobfuscatedForge() ? "official" : "mojang")
+				: "srg";
 		minecraftIntermediateJar = forgeWorkingDir.resolve("minecraft-" + type.id + "-" + intermediateId + ".jar");
 		minecraftPatchedIntermediateJar = forgeWorkingDir.resolve("minecraft-" + type.id + "-" + intermediateId + "-patched.jar");
 		minecraftPatchedIntermediateAtJar = forgeWorkingDir.resolve("minecraft-" + type.id + "-" + intermediateId + "-at-patched.jar");
 		minecraftPatchedJar = forgeWorkingDir.resolve("minecraft-" + type.id + "-patched.jar");
 		minecraftClientExtra = forgeWorkingDir.resolve("client-extra.jar");
-
-		if (getExtension().disableObfuscation()) {
-			minecraftPatchedJar = minecraftPatchedIntermediateAtJar;
-		}
 	}
 
 	private void cleanAllCache() throws IOException {
@@ -235,18 +233,45 @@ public class MinecraftPatchedProvider {
 
 	public void remapJar(ServiceFactory serviceFactory) throws Exception {
 		if (dirty) {
-			remapPatchedJar(serviceFactory);
+			if (getExtension().isUnobfuscatedForge()) {
+				mergeUnobfuscatedPatchedJar();
+			} else {
+				remapPatchedJar(serviceFactory);
+			}
+
 			fillClientExtraJar(serviceFactory);
 		}
 
-		if (getExtension().disableObfuscation()) {
+		if (getExtension().isUnobfuscatedForge()) {
 			DependencyProvider.addDependency(project, getForgeJar(), Constants.Configurations.FORGE_EXTRA);
 		}
 
 		DependencyProvider.addDependency(project, minecraftClientExtra, Constants.Configurations.FORGE_EXTRA);
 	}
 
+	private void mergeUnobfuscatedPatchedJar() throws IOException {
+		logger.lifecycle(":merging userdev into minecraft");
+		Path mcOutput = minecraftPatchedJar;
+		Path forgeUserdevJar = getForgeUserdevJar().toPath();
+
+		Files.deleteIfExists(mcOutput);
+		Files.copy(minecraftPatchedIntermediateAtJar, mcOutput);
+
+		// No manifest available to reuse here (mergetool's output has none, Forge's own jar is signed).
+		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(mcOutput, false)) {
+			createEmptyJarManifest(fs.getPath("META-INF", "MANIFEST.MF"));
+		}
+
+		copyUserdevFiles(forgeUserdevJar, mcOutput);
+		applyLoomPatchVersion(mcOutput);
+	}
+
 	private void createPrePatchJar() throws IOException {
+		if (getExtension().isUnobfuscatedForge()) {
+			createUnobfuscatedPrePatchJar();
+			return;
+		}
+
 		if (shouldUseNeoForgeInstallerToolsToCreatePrePatchJar()) {
 			createNeoForgeInstallerToolsPrePatchJar();
 			return;
@@ -254,16 +279,20 @@ public class MinecraftPatchedProvider {
 
 		try (var tempFiles = new TempFiles(); var serviceFactory = new ScopedServiceFactory()) {
 			McpExecutorBuilder builder = createMcpExecutor(tempFiles.directory("loom-mcp"));
-
-			if (getExtension().disableObfuscation()) {
-				builder.enqueue("preProcessJar");
-			} else {
-				builder.enqueue("rename");
-			}
-
+			builder.enqueue("rename");
 			McpExecutor executor = serviceFactory.get(builder.build());
 			Path output = executor.execute();
 			Files.copy(output, minecraftIntermediateJar);
+		}
+	}
+
+	private void createUnobfuscatedPrePatchJar() throws IOException {
+		try (var tempFiles = new TempFiles(); var serviceFactory = new ScopedServiceFactory()) {
+			McpExecutorBuilder builder = createMcpExecutor(tempFiles.directory("loom-mcp"));
+			builder.enqueue(getExtension().isNeoForge() ? "preProcessJar" : "merge");
+			McpExecutor executor = serviceFactory.get(builder.build());
+			Path output = executor.execute();
+			Files.copy(output, minecraftIntermediateJar, StandardCopyOption.REPLACE_EXISTING);
 		}
 	}
 
@@ -297,35 +326,22 @@ public class MinecraftPatchedProvider {
 		}
 	}
 
-	private void stripAutomaticModuleName(Path jarPath) throws IOException {
-		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(jarPath, false)) {
-			Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
-
-			if (Files.exists(manifestPath)) {
-				java.util.jar.Manifest manifest = new java.util.jar.Manifest();
-
-				try (java.io.InputStream is = Files.newInputStream(manifestPath)) {
-					manifest.read(is);
-				}
-
-				if (manifest.getMainAttributes().remove(new java.util.jar.Attributes.Name("Automatic-Module-Name")) != null) {
-					try (java.io.OutputStream os = Files.newOutputStream(manifestPath)) {
-						manifest.write(os);
-					}
-
-					logger.lifecycle(":stripped Automatic-Module-Name from {}", jarPath.getFileName());
-				}
-			}
-		}
-	}
-
 	private void fillClientExtraJar(ServiceFactory serviceFactory) throws IOException {
 		Files.deleteIfExists(minecraftClientExtra);
 
 		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(minecraftClientExtra, true)) {
+			Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
+
 			if (getExtension().isNeoForge()) {
-				Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
 				generateNeoForgeDistManifest(serviceFactory, manifestPath);
+			} else if (getExtension().isForge()) {
+				// Generates an empty manifest for forge client-extra jar.
+				// In ForgeGradle, it copies the client manifest when generating client-extra.
+				//
+				// This will let UnionFS read this instead of the merged mapped jar in later launch process. (see ForgeUserdevLaunchHandler#getMinecraftPaths, Forge 1.21.1+)
+				// Otherwise, it reads MANIFEST.MF of the merged minecraft jar which may have 'Automatic-Module-Name',
+				// overriding "minecraft" mod id to it.
+				createEmptyJarManifest(manifestPath);
 			}
 		}
 
@@ -336,13 +352,11 @@ public class MinecraftPatchedProvider {
 	// The manifest includes a Minecraft-Dists attribute that specifies the dists in the current dev env,
 	// as well as Minecraft-Dist attributes on every dist-only file.
 	private void generateNeoForgeDistManifest(ServiceFactory serviceFactory, Path manifestPath) throws IOException {
-		MemoryMappingTree mappings;
-
-		if (getExtension().disableObfuscation()) {
-			mappings = new MemoryMappingTree();
-		} else {
-			mappings = getMappingTree(serviceFactory);
-		}
+		// For unobfuscated NeoForge the classes are already in official namespace; an empty tree is safe
+		// because SidedJarIndexGenerator falls back to the original name when no mapping is found.
+		MemoryMappingTree mappings = getExtension().isUnobfuscatedForge()
+				? new MemoryMappingTree()
+				: getMappingTree(serviceFactory);
 
 		Manifest manifest = new Manifest();
 		manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
@@ -380,7 +394,7 @@ public class MinecraftPatchedProvider {
 		MemoryMappingTree mappings = getMappingTree(serviceFactory);
 
 		TinyRemapper.Builder builder = TinyRemapper.newRemapper()
-				.withMappings(TinyRemapperHelper.create(mappings, sourceNamespace, "official", true))
+				.withMappings(TinyRemapperHelper.create(mappings, sourceNamespace, "official", true, true))
 				.withMappings(InnerClassRemapper.of(InnerClassRemapper.readClassNames(input), mappings, sourceNamespace, "official"))
 				.renameInvalidLocals(true)
 				.rebuildSourceFilenames(true);
@@ -529,13 +543,7 @@ public class MinecraftPatchedProvider {
 	}
 
 	private void remapPatchedJar(ServiceFactory serviceFactory) throws Exception {
-		if (getExtension().disableObfuscation()) {
-			applyLoomPatchVersion(minecraftPatchedJar);
-			stripAutomaticModuleName(minecraftPatchedJar);
-			return;
-		}
-
-		logger.lifecycle(":remapping minecraft (TinyRemapper, srg -> official)");
+		logger.lifecycle(":remapping minecraft (TinyRemapper, {} -> official)", IntermediaryNamespaces.intermediary(project));
 		Path mcInput = minecraftPatchedIntermediateAtJar;
 		Path mcOutput = minecraftPatchedJar;
 		Path forgeJar = getForgeJar().toPath();
@@ -565,11 +573,35 @@ public class MinecraftPatchedProvider {
 		stripAutomaticModuleName(mcOutput);
 	}
 
+	private void stripAutomaticModuleName(Path jarPath) throws IOException {
+		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(jarPath, false)) {
+			Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
+
+			if (Files.exists(manifestPath)) {
+				Manifest manifest = new Manifest();
+
+				try (InputStream is = Files.newInputStream(manifestPath)) {
+					manifest.read(is);
+				}
+
+				if (manifest.getMainAttributes().remove(new Attributes.Name("Automatic-Module-Name")) != null) {
+					try (OutputStream os = Files.newOutputStream(manifestPath)) {
+						manifest.write(os);
+					}
+
+					logger.lifecycle(":stripped Automatic-Module-Name from {}", jarPath.getFileName());
+				}
+			}
+		}
+	}
+
 	private void remapCoreMods(Path patchedJar, ServiceFactory serviceFactory) throws Exception {
 		final MappingOption mappingOption = MappingOption.forPlatform(getExtension());
 		final TinyMappingsService mappingsService = getExtension().getMappingConfiguration().getMappingsService(project, serviceFactory, mappingOption);
 		final MappingTree mappings = mappingsService.getMappingTree();
-		CoreModClassRemapper.remapJar(project, getExtension().getPlatform().get(), patchedJar, mappings);
+
+		final boolean isRuntimeMojang = getExtension().getForgeProvider().usesMojangAtRuntime();
+		CoreModClassRemapper.remapJar(project, isRuntimeMojang, patchedJar, mappings);
 	}
 
 	private void patchJars() throws Exception {
@@ -580,7 +612,7 @@ public class MinecraftPatchedProvider {
 		copyMissingClasses(minecraftIntermediateJar, minecraftPatchedIntermediateJar);
 		deleteParameterNames(minecraftPatchedIntermediateJar);
 
-		if (getExtension().isForgeLikeAndNotOfficial()) {
+		if (getExtension().isForgeLikeAndNotOfficial() && !getExtension().isUnobfuscatedForge()) {
 			fixParameterAnnotation(minecraftPatchedIntermediateJar);
 		}
 
@@ -741,6 +773,21 @@ public class MinecraftPatchedProvider {
 			try (OutputStream stream = Files.newOutputStream(manifestPath, StandardOpenOption.CREATE)) {
 				manifest.write(stream);
 			}
+		}
+	}
+
+	private void createEmptyJarManifest(Path manifestPath) throws IOException {
+		if (Files.exists(manifestPath)) {
+			return;
+		}
+
+		Manifest manifest = new Manifest();
+		manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+
+		Files.createDirectories(manifestPath.getParent());
+
+		try (OutputStream out = Files.newOutputStream(manifestPath)) {
+			manifest.write(out);
 		}
 	}
 

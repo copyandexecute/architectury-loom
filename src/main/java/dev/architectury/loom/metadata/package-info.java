@@ -22,4 +22,7 @@
  * SOFTWARE.
  */
 
+@NullMarked
 package dev.architectury.loom.metadata;
+
+import org.jspecify.annotations.NullMarked;

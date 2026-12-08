@@ -22,4 +22,7 @@
  * SOFTWARE.
  */
 
+@NullMarked
 package dev.architectury.loom.util.collection;
+
+import org.jspecify.annotations.NullMarked;

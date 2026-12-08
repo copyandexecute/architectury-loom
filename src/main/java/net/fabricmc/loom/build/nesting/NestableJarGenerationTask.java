@@ -50,12 +50,15 @@ import org.gradle.api.artifacts.type.ArtifactTypeDefinition;
 import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.MapProperty;
+import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.api.tasks.bundling.ZipEntryCompression;
+import org.gradle.work.DisableCachingByDefault;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,9 +69,9 @@ import net.fabricmc.loom.util.Checksum;
 import net.fabricmc.loom.util.DeletingFileVisitor;
 import net.fabricmc.loom.util.ModPlatform;
 import net.fabricmc.loom.util.ZipReprocessorUtil;
-import net.fabricmc.loom.util.ZipUtils;
 import net.fabricmc.loom.util.fmj.FabricModJsonFactory;
 
+@DisableCachingByDefault
 public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 	private static final Logger LOGGER = LoggerFactory.getLogger(NestableJarGenerationTask.class);
 	private static final String SEMVER_REGEX = "^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-((?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\\+([0-9a-zA-Z-]+(?:\\.[0-9a-zA-Z-]+)*))?$";
@@ -84,6 +87,9 @@ public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 
 	@Input
 	protected abstract MapProperty<String, Metadata> getJarIds();
+
+	@Input
+	public abstract Property<Boolean> getUncompressNestedJars();
 
 	@Inject
 	public NestableJarGenerationTask() {
@@ -135,7 +141,7 @@ public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 		});
 		getJars().from(artifacts.getFiles());
 		dependsOn(configuration);
-		getJarIds().set(artifacts.getArtifacts().getResolvedArtifacts().map(set -> {
+		getJarIds().putAll(artifacts.getArtifacts().getResolvedArtifacts().map(set -> {
 			Map<String, Metadata> map = new HashMap<>();
 			set.forEach(artifact -> {
 				ResolvedVariantResult variant = artifact.getVariant();
@@ -241,13 +247,17 @@ public abstract class NestableJarGenerationTask extends AbstractLoomTask {
 	private void makeNestableJar(final File input, final File output, final @Nullable String modJsonFile, final @Nullable String nestingMetadata) {
 		try {
 			Files.copy(input.toPath(), output.toPath());
+
+			if (getUncompressNestedJars().get()) {
+				ZipReprocessorUtil.reprocessZip(output.toPath(), false, true, ZipEntryCompression.STORED);
+			}
 		} catch (IOException e) {
 			throw new UncheckedIOException("Failed to copy mod file %s".formatted(input), e);
 		}
 
 		if (nestingMetadata != null) {
 			try {
-				ZipUtils.add(output.toPath(), NESTING_METADATA_PATH, nestingMetadata);
+				ZipReprocessorUtil.appendZipEntry(output.toPath(), NESTING_METADATA_PATH, nestingMetadata.getBytes(StandardCharsets.UTF_8));
 			} catch (IOException e) {
 				throw new UncheckedIOException("Failed to add nesting metadata to " + input, e);
 			}

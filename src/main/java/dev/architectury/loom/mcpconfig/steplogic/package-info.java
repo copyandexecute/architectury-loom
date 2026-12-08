@@ -22,4 +22,7 @@
  * SOFTWARE.
  */
 
+@NullMarked
 package dev.architectury.loom.mcpconfig.steplogic;
+
+import org.jspecify.annotations.NullMarked;

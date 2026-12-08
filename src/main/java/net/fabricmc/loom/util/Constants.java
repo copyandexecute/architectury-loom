@@ -37,6 +37,7 @@ public class Constants {
 	public static final String EXPERIMENTAL_VERSIONS = "https://maven.fabricmc.net/net/minecraft/experimental_versions.json";
 	public static final String FABRIC_REPOSITORY = "https://maven.fabricmc.net/";
 	public static final String FORGE_MAVEN = "https://maven.minecraftforge.net";
+	public static final String DLI_ENTRYPOINT = "net.fabricmc.devlaunchinjector.Main";
 
 	public static final int ASM_VERSION = Opcodes.ASM9;
 	public static final String RELEASE_TIME_1_21_11_UNOBFUSCATED_SNAPSHOTS = "2025-11-01T00:00:00+00:00";
@@ -174,6 +175,7 @@ public class Constants {
 		public static final String DISABLE_OBFUSCATION = "fabric.loom.disableObfuscation";
 		public static final String DISABLE_REMAPPED_VARIANTS = "fabric.loom.disableRemappedVariants";
 		public static final String DISABLE_PROJECT_DEPENDENT_MODS = "fabric.loom.disableProjectDependentMods";
+		public static final String DISABLE_LIBRARY_PROCESSORS = "fabric.loom.disableLibraryProcessors";
 		public static final String LIBRARY_PROCESSORS = "fabric.loom.libraryProcessors";
 		@ApiStatus.Experimental
 		public static final String SANDBOX = "fabric.loom.experimental.sandbox";
@@ -222,7 +224,6 @@ public class Constants {
 	}
 
 	public static final class Forge {
-		public static final String UNDETERMINED_MAIN_CLASS = "[Forge] Main class has not been determined yet!";
 		public static final String ACCESS_TRANSFORMER_PATH = "META-INF/accesstransformer.cfg";
 		public static final String MIXIN_CONFIGS_MANIFEST_KEY = "MixinConfigs";
 
@@ -235,6 +236,12 @@ public class Constants {
 		 * The minimum version of Forge that uses "mojang" as the namespace in production.
 		 */
 		public static final int MIN_USE_MOJANG_NS_VERSION = 50;
+
+		/**
+		 * The release time of 1.20.6, the minimum version of Minecraft where Forge uses "mojang" as the namespace in production.
+		 * Equivalent to {@link #MIN_USE_MOJANG_NS_VERSION}.
+		 */
+		public static final String RELEASE_TIME_1_20_6 = "2024-04-29T12:40:45+00:00";
 
 		private Forge() {
 		}

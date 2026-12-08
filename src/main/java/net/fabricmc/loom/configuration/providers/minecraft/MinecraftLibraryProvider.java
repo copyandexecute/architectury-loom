@@ -36,6 +36,7 @@ import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.artifacts.ExternalModuleDependency;
 import org.gradle.api.artifacts.ModuleDependency;
 import org.gradle.api.provider.Provider;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.configuration.providers.BundleMetadata;
@@ -44,6 +45,7 @@ import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryContex
 import net.fabricmc.loom.configuration.providers.minecraft.library.LibraryProcessorManager;
 import net.fabricmc.loom.configuration.providers.minecraft.library.MinecraftLibraryHelper;
 import net.fabricmc.loom.configuration.providers.minecraft.library.processors.RuntimeLog4jLibraryProcessor;
+import net.fabricmc.loom.configuration.providers.minecraft.library.processors.RuntimeLwjglGraphicsLibraryProcessor;
 import net.fabricmc.loom.util.Constants;
 import net.fabricmc.loom.util.Platform;
 import net.fabricmc.loom.util.gradle.GradleUtils;
@@ -53,12 +55,17 @@ public class MinecraftLibraryProvider {
 
 	private final Project project;
 	private final MinecraftProvider minecraftProvider;
-	private final LibraryProcessorManager processorManager;
+	private final @Nullable LibraryProcessorManager processorManager;
 
 	public MinecraftLibraryProvider(MinecraftProvider minecraftProvider, Project project) {
 		this.project = project;
 		this.minecraftProvider = minecraftProvider;
-		this.processorManager = new LibraryProcessorManager(platform, project.getRepositories(), LoomGradleExtension.get(project).getLibraryProcessors().get(), getEnabledProcessors());
+
+		if (GradleUtils.getBooleanProperty(project, Constants.Properties.DISABLE_LIBRARY_PROCESSORS)) {
+			this.processorManager = null;
+		} else {
+			this.processorManager = new LibraryProcessorManager(platform, project.getRepositories(), LoomGradleExtension.get(project).getLibraryProcessors().get(), getEnabledProcessors());
+		}
 	}
 
 	private List<String> getEnabledProcessors() {
@@ -68,6 +75,10 @@ public class MinecraftLibraryProvider {
 
 		if (extension.getRuntimeOnlyLog4j().get()) {
 			enabledProcessors.add(RuntimeLog4jLibraryProcessor.class.getSimpleName());
+		}
+
+		if (extension.getRuntimeOnlyLwjglGraphics().get()) {
+			enabledProcessors.add(RuntimeLwjglGraphicsLibraryProcessor.class.getSimpleName());
 		}
 
 		final Provider<String> libraryProcessorsProperty = project.getProviders().gradleProperty(Constants.Properties.LIBRARY_PROCESSORS);
@@ -108,7 +119,7 @@ public class MinecraftLibraryProvider {
 
 		// After Minecraft 1.19-pre1 the natives should be on the runtime classpath.
 		if (!minecraftProvider.getVersionInfo().hasNativesToExtract()) {
-			project.getConfigurations().named(Constants.Configurations.MINECRAFT_RUNTIME_LIBRARIES, configuration -> configuration.extendsFrom(project.getConfigurations().getByName(Constants.Configurations.MINECRAFT_NATIVES)));
+			project.getConfigurations().named(Constants.Configurations.MINECRAFT_RUNTIME_LIBRARIES, configuration -> configuration.extendsFrom(project.getConfigurations().named(Constants.Configurations.MINECRAFT_NATIVES)));
 		}
 	}
 
@@ -136,6 +147,10 @@ public class MinecraftLibraryProvider {
 	}
 
 	private List<Library> processLibraries(List<Library> libraries) {
+		if (processorManager == null) {
+			return libraries;
+		}
+
 		final LibraryContext libraryContext = new LibraryContext(minecraftProvider.getVersionInfo(), getTargetRuntimeJavaVersion());
 		return processorManager.processLibraries(libraries, libraryContext);
 	}

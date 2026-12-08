@@ -22,4 +22,7 @@
  * SOFTWARE.
  */
 
+@NullMarked
 package dev.architectury.loom.mappings;
+
+import org.jspecify.annotations.NullMarked;

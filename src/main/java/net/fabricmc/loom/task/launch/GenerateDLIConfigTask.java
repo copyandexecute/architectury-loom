@@ -54,8 +54,12 @@ import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Nested;
 import org.gradle.api.tasks.Optional;
 import org.gradle.api.tasks.OutputFile;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.DisableCachingByDefault;
 import org.jetbrains.annotations.ApiStatus;
+import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.LoomGradlePlugin;
@@ -69,6 +73,7 @@ import net.fabricmc.loom.util.Constants;
 import net.fabricmc.loom.util.ModPlatform;
 import net.fabricmc.loom.util.service.ScopedServiceFactory;
 
+@DisableCachingByDefault
 public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 	@Input
 	protected abstract Property<String> getVersionInfoJson();
@@ -109,6 +114,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 	protected abstract Property<String> getDefaultMixinRemapType();
 
 	@InputFile
+	@PathSensitive(PathSensitivity.ABSOLUTE)
 	@Optional
 	public abstract RegularFileProperty getRemapClasspathFile();
 
@@ -130,10 +136,13 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 	@ApiStatus.Internal
 	@InputFile
 	@Optional
+	@PathSensitive(PathSensitivity.ABSOLUTE)
 	protected abstract RegularFileProperty getPlatformMappingFile();
 
 	@ApiStatus.Internal
 	@InputFiles
+	@Optional
+	@PathSensitive(PathSensitivity.ABSOLUTE)
 	protected abstract ConfigurableFileCollection getMappingJars();
 
 	@ApiStatus.Internal
@@ -161,11 +170,9 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 		getProductionNamespace().set(getExtension().getProductionNamespaceEnum().map(MappingsNamespace::toString));
 		getDefaultMixinRemapType().set(getExtension().getDefaultMixinRemapTypeEnum().map(remapType -> remapType.toString().toLowerCase(Locale.ROOT)));
 
-		getPlatformMappingFile().set(getProject().getLayout().file(getProject().provider(() ->
-				getExtension().disableObfuscation() ? null : getExtension().getPlatformMappingFile().toFile())));
-		getPlatformMappingFile().finalizeValue();
-
 		if (!getExtension().disableObfuscation()) {
+			getPlatformMappingFile().set(getProject().getLayout().file(getProject().provider(() -> getExtension().getPlatformMappingFile().toFile())));
+			getPlatformMappingFile().finalizeValue();
 			getMappingJars().from(getProject().getConfigurations().getByName(Constants.Configurations.MAPPINGS_FINAL));
 		}
 
@@ -213,12 +220,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 				.property("fabric.defaultMixinRemapType", getDefaultMixinRemapType().get());
 
 		if (getRemapClasspathFile().isPresent()) {
-			launchConfig
-					.property(!quilt ? "fabric.remapClasspathFile" : "loader.remapClasspathFile", getRemapClasspathFile().get().getAsFile().getAbsolutePath());
-		}
-
-		if (getRemapClasspathFile().isPresent()) {
-			launchConfig.property("fabric.remapClasspathFile", getRemapClasspathFile().get().getAsFile().getAbsolutePath());
+			launchConfig.property(!quilt ? "fabric.remapClasspathFile" : "loader.remapClasspathFile", getRemapClasspathFile().get().getAsFile().getAbsolutePath());
 		}
 
 		if (versionInfo.hasNativesToExtract()) {
@@ -238,6 +240,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 		}
 
 		if (!platform.isForgeLike()) {
+
 			if (getSplitSourceSets().get()) {
 				launchConfig.property("client", !quilt ? "fabric.gameJarPath.client" : "loader.gameJarPath.client", getClientGameJarPath().get());
 				launchConfig.property(!quilt ? "fabric.gameJarPath" : "loader.gameJarPath", getCommonGameJarPath().get());
@@ -259,41 +262,30 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 					.property("loader.enable_quilt_mod_json5_in_dev_env", "true");
 		}
 
-		if (platform.isForgeLike() && !getExtension().disableObfuscation()) {
-			// Find the mapping files for Unprotect to use for figuring out
-			// which classes are from Minecraft.
-			String unprotectMappings = getMappingJars()
-					.getFiles()
-					.stream()
-					.map(File::getAbsolutePath)
-					.collect(Collectors.joining(File.pathSeparator));
-
-			final String intermediateNs = IntermediaryNamespaces.intermediaryNamespace(platform).toString();
-			final String mappingsPath = getPlatformMappingFile().get().getAsFile().getAbsolutePath();
-
-			launchConfig
-					.property("unprotect.mappings", unprotectMappings)
-					// See ArchitecturyNamingService in forge-runtime
-					.property("architectury.naming.sourceNamespace", intermediateNs)
-					.property("architectury.naming.mappingsPath", mappingsPath);
-
-			if (platform == ModPlatform.FORGE) {
-				final ForgeInputs forgeInputs = Objects.requireNonNull(getForgeInputs().getOrNull());
-
-				launchConfig.property("mixin.env.remapRefMap", "true");
-
-				if (!forgeInputs.legacyForge() && forgeInputs.useCustomMixin()) {
-					// See mixin remapper service in forge-runtime
-					launchConfig
-							.property("architectury.mixinRemapper.sourceNamespace", intermediateNs)
-							.property("architectury.mixinRemapper.mappingsPath", mappingsPath);
-				} else {
-					launchConfig.property("net.minecraftforge.gradle.GradleStart.srg.srg-mcp", forgeInputs.srgToNamedSrg());
-				}
-			}
-		}
-
 		if (platform.isForgeLike()) {
+			final boolean hasPlatformMappingFile = getPlatformMappingFile().isPresent();
+			String intermediateNs = null;
+			String mappingsPath = null;
+
+			if (getPlatformMappingFile().isPresent()) {
+				// Find the mapping files for Unprotect to use for figuring out
+				// which classes are from Minecraft.
+				String unprotectMappings = getMappingJars()
+						.getFiles()
+						.stream()
+						.map(File::getAbsolutePath)
+						.collect(Collectors.joining(File.pathSeparator));
+
+				intermediateNs = IntermediaryNamespaces.intermediaryNamespace(platform).toString();
+				mappingsPath = getPlatformMappingFile().get().getAsFile().getAbsolutePath();
+
+				launchConfig
+						.property("unprotect.mappings", unprotectMappings)
+						// See ArchitecturyNamingService in forge-runtime
+						.property("architectury.naming.sourceNamespace", intermediateNs)
+						.property("architectury.naming.mappingsPath", mappingsPath);
+			}
+
 			if (platform == ModPlatform.FORGE) {
 				final ForgeInputs forgeInputs = Objects.requireNonNull(getForgeInputs().getOrNull());
 				final List<String> dataGenMods = forgeInputs.dataGenMods();
@@ -308,22 +300,34 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 							.argument("data", forgeInputs.legacyDataGenDir());
 				}
 
+				launchConfig.property("mixin.env.remapRefMap", String.valueOf(hasPlatformMappingFile));
+
+				if (hasPlatformMappingFile) {
+					if (!forgeInputs.legacyForge() && forgeInputs.useCustomMixin()) {
+						// See mixin remapper service in forge-runtime
+						launchConfig
+								.property("architectury.mixinRemapper.sourceNamespace", Objects.requireNonNull(intermediateNs))
+								.property("architectury.mixinRemapper.mappingsPath", Objects.requireNonNull(mappingsPath));
+					} else {
+						launchConfig.property("net.minecraftforge.gradle.GradleStart.srg.srg-mcp", Objects.requireNonNull(forgeInputs.srgToNamedSrg()));
+					}
+				}
+
 				Set<String> mixinConfigs = forgeInputs.mixinConfigs();
 
 				if (!mixinConfigs.isEmpty()) {
 					for (String config : mixinConfigs) {
-						launchConfig.argument(forgeInputs.legacyForge() ? "--mixin" : "-mixin.config");
+						launchConfig.argument(forgeInputs.legacyForge() ? "--mixin" : "--mixin.config");
 						launchConfig.argument(config);
 					}
 				}
 			}
 
 			for (ForgeRunTemplate.Resolved template : getRunTemplates().get()) {
-				// Note: lowercase to match RunConfig which lowercases all user input for
+				// Note: lowercase to match DefaultRunConfigurationSettings which lowercases all user input for
 				// RunConfigSettings.environment
 				var env = template.name().toLowerCase(Locale.ROOT);
 
-				// Skip templates with names that DLI doesn't understand (e.g. "clientdata" from Forge 1.21.11+)
 				if (env.contains("data") && !env.equals("data")) continue;
 
 				for (String argument : template.args()) {
@@ -423,7 +427,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 			String legacyDataGenDir,
 			Set<String> mixinConfigs,
 			boolean useCustomMixin,
-			String srgToNamedSrg
+			@Nullable String srgToNamedSrg
 	) implements Serializable {
 		public ForgeInputs(Project project, LoomGradleExtension extension) {
 			this(
@@ -432,7 +436,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 					project.file("src/generated/resources").getAbsolutePath(),
 					extension.getForge().getMixinConfigs().get(),
 					extension.getForge().getUseCustomMixin().get(),
-					extension.getMappingConfiguration().srgToNamedSrg.toAbsolutePath().toString()
+					!extension.disableObfuscation() ? extension.getMappingConfiguration().srgToNamedSrg.toAbsolutePath().toString() : null
 			);
 		}
 	}

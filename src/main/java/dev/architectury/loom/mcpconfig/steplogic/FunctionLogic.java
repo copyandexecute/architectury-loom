@@ -27,17 +27,15 @@ package dev.architectury.loom.mcpconfig.steplogic;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.Path;
-import java.util.List;
 import java.util.jar.Attributes;
 import java.util.jar.JarFile;
 
 import dev.architectury.loom.mcpconfig.McpConfigFunction;
-import org.gradle.api.provider.ListProperty;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Input;
-import org.gradle.api.tasks.InputFiles;
+import org.gradle.api.tasks.InputFile;
 
 import net.fabricmc.loom.util.Lazy;
 import net.fabricmc.loom.util.service.Service;
@@ -54,21 +52,21 @@ public final class FunctionLogic extends StepLogic<FunctionLogic.Options> {
 		@Input
 		Property<McpConfigFunction> getFunction();
 
-		@InputFiles
-		ListProperty<File> getToolJars();
+		@InputFile
+		RegularFileProperty getToolJar();
 	}
 
 	public static Provider<Options> createOptions(SetupContext context, McpConfigFunction function) {
 		return TYPE.create(context.project(), options -> {
 			options.getFunction().set(function);
-			final Provider<List<File>> jars = context.project().provider(Lazy.of(() -> {
+			final Provider<File> jar = context.project().provider(Lazy.of(() -> {
 				try {
-					return function.download(context).stream().map(Path::toFile).toList();
+					return function.download(context).toFile();
 				} catch (IOException e) {
 					throw new UncheckedIOException(e);
 				}
 			})::get);
-			options.getToolJars().set(jars);
+			options.getToolJar().set(context.project().getLayout().file(jar));
 		});
 	}
 
@@ -84,21 +82,17 @@ public final class FunctionLogic extends StepLogic<FunctionLogic.Options> {
 		context.setOutput("output.jar");
 
 		McpConfigFunction function = getOptions().getFunction().get();
-		List<File> jars = getOptions().getToolJars().get();
+		File jar = getOptions().getToolJar().get().getAsFile();
 		String mainClass;
 
-		if (function.mainClass() != null) {
-			mainClass = function.mainClass();
-		} else {
-			try (JarFile jarFile = new JarFile(jars.getFirst())) {
-				mainClass = jarFile.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
-			} catch (IOException e) {
-				throw new IOException("Could not determine main class for " + jars.getFirst().getAbsolutePath(), e);
-			}
+		try (JarFile jarFile = new JarFile(jar)) {
+			mainClass = jarFile.getManifest().getMainAttributes().getValue(Attributes.Name.MAIN_CLASS);
+		} catch (IOException e) {
+			throw new IOException("Could not determine main class for " + jar.getAbsolutePath(), e);
 		}
 
 		context.javaexec(spec -> {
-			spec.classpath(jars);
+			spec.classpath(jar);
 			spec.getMainClass().set(mainClass);
 			spec.args(context.resolve(function.args()));
 			spec.jvmArgs(context.resolve(function.jvmArgs()));
@@ -107,6 +101,6 @@ public final class FunctionLogic extends StepLogic<FunctionLogic.Options> {
 
 	@Override
 	public String getDisplayName(String stepName) {
-		return stepName + " with " + getOptions().getFunction().get().classpath();
+		return stepName + " with " + getOptions().getFunction().get().version();
 	}
 }

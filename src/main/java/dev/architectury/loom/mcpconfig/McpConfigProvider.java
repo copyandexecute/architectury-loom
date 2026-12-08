@@ -28,13 +28,11 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.Objects;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import dev.architectury.loom.forge.dependency.DependencyProvider;
 import org.gradle.api.Project;
-import org.jspecify.annotations.Nullable;
 
 import net.fabricmc.loom.configuration.DependencyInfo;
 import net.fabricmc.loom.util.Constants;
@@ -54,37 +52,6 @@ public class McpConfigProvider extends DependencyProvider {
 	@Override
 	public void provide(DependencyInfo dependency) throws Exception {
 		init(dependency.getDependency().getVersion());
-
-		if (getExtension().isLegacyForge()) {
-			//CHECKSTYLE:OFF
-			String json = """
-{
-  "version": "$version",
-  "data": {
-    "mappings": "TODO mappings"
-  },
-  "steps": {
-    "joined": [
-      {
-        "type": "downloadClient"
-      },
-      {
-        "type": "downloadServer"
-      },
-      {
-        "name": "rename",
-        "type": "downloadManifest"
-      }
-    ]
-  },
-  "functions": {}
-}
-					""".replace("$version", Objects.requireNonNull(dependency.getDependency().getVersion()));
-			//CHECKSTYLE:ON
-
-			data = McpConfigData.fromJson(new Gson().fromJson(json, JsonObject.class));
-			return;
-		}
 
 		Path mcpZip = dependency.resolveFile().orElseThrow(() -> new RuntimeException("Could not resolve MCPConfig")).toPath();
 
@@ -117,9 +84,16 @@ public class McpConfigProvider extends DependencyProvider {
 		configJson = unpacked.resolve("config.json");
 	}
 
-	public @Nullable Path getMappings() {
-		String mappingsPath = getMappingsPath();
-		return mappingsPath != null ? unpacked.resolve(mappingsPath) : null;
+	public boolean hasMappings() {
+		return data.hasMappings();
+	}
+
+	public Path getMappings() {
+		if (!hasMappings()) {
+			throw new UnsupportedOperationException("MCP config has no mappings (spec 6+ unobfuscated)");
+		}
+
+		return unpacked.resolve(getMappingsPath());
 	}
 
 	public Path getUnpackedZip() {
@@ -134,7 +108,7 @@ public class McpConfigProvider extends DependencyProvider {
 		return data.official();
 	}
 
-	public @Nullable String getMappingsPath() {
+	public String getMappingsPath() {
 		return data.mappingsPath();
 	}
 

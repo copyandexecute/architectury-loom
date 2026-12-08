@@ -33,6 +33,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
@@ -56,15 +57,21 @@ import net.fabricmc.loom.util.service.ServiceFactory;
 public class SourceRemapper {
 	private final Project project;
 	private final ServiceFactory serviceFactory;
-	private final boolean toNamed;
+	private String from;
+	private String to;
 	private final List<Consumer<ProgressLogger>> remapTasks = new ArrayList<>();
 
 	private Mercury mercury;
 
 	public SourceRemapper(Project project, ServiceFactory serviceFactory, boolean toNamed) {
+		this(project, serviceFactory, toNamed ? LoomGradleExtension.get(project).getProductionNamespace().get() : "named", !toNamed ? LoomGradleExtension.get(project).getProductionNamespace().get() : "named");
+	}
+
+	public SourceRemapper(Project project, ServiceFactory serviceFactory, String from, String to) {
 		this.project = project;
 		this.serviceFactory = serviceFactory;
-		this.toNamed = toNamed;
+		this.from = from;
+		this.to = to;
 	}
 
 	public void scheduleRemapSources(File source, File destination, boolean reproducibleFileOrder, boolean preserveFileTimestamps, Runnable completionCallback) {
@@ -73,7 +80,10 @@ public class SourceRemapper {
 				logger.progress("remapping sources - " + source.getName());
 				Files.deleteIfExists(destination.toPath());
 				remapSourcesInner(source, destination);
-				ZipReprocessorUtil.reprocessZip(destination.toPath(), reproducibleFileOrder, preserveFileTimestamps);
+
+				if (reproducibleFileOrder || !preserveFileTimestamps) {
+					ZipReprocessorUtil.reprocessZip(destination.toPath(), reproducibleFileOrder, preserveFileTimestamps);
+				}
 
 				// Set the remapped sources creation date to match the sources if we're likely succeeded in making it
 				destination.setLastModified(source.lastModified());
@@ -91,7 +101,7 @@ public class SourceRemapper {
 			return;
 		}
 
-		project.getLogger().lifecycle(":remapping sources");
+		project.getLogger().lifecycle(":remapping sources (Mercury, {} -> {})", from, to);
 
 		ProgressLoggerFactory progressLoggerFactory = ((ProjectInternal) project).getServices().get(ProgressLoggerFactory.class);
 		ProgressLogger progressLogger = progressLoggerFactory.newOperation(SourceRemapper.class.getName());
@@ -172,11 +182,11 @@ public class SourceRemapper {
 		LorenzMappingService lorenzMappingService = serviceFactory.get(LorenzMappingService.createOptions(
 				project,
 				mappingConfiguration,
-				toNamed ? prodNamespace : MappingsNamespace.NAMED,
-				toNamed ? MappingsNamespace.NAMED : prodNamespace));
+				Objects.requireNonNull(MappingsNamespace.of(from)),
+				Objects.requireNonNull(MappingsNamespace.of(to))));
 		MappingSet mappings = lorenzMappingService.getMappings();
 
-		Mercury mercury = createMercuryWithClassPath(project, toNamed);
+		Mercury mercury = createMercuryWithClassPath(project, MappingsNamespace.of(to) == MappingsNamespace.NAMED);
 		// Always use the latest version
 		mercury.setSourceCompatibilityFromRelease(Integer.MAX_VALUE);
 
@@ -263,11 +273,6 @@ public class SourceRemapper {
 		return name.endsWith(".java") && name.length() != 5;
 	}
 
-	/**
-	 * Mercury re-organizes imports during remapping, which can result in mismatching line information when debugging.
-	 * This method works around the issue by forcefully re-aligning the output files with the input files by inserting
-	 * empty lines or joining multiple lines into one.
-	 */
 	public static void fixupLineNumbers(Path srcRoot, Path outRoot) throws IOException {
 		Files.walkFileTree(outRoot, new SimpleFileVisitor<>() {
 			@Override
@@ -275,12 +280,6 @@ public class SourceRemapper {
 				Path srcPath = srcRoot.resolve(outRoot.relativize(outPath).toString());
 
 				if (Files.notExists(srcPath)) {
-					// Mercury places output class files depending on their class name and package, not depending on the
-					// input file path. As such, when e.g. the file is entirely commented (as sometimes the case with
-					// multi-version mods), or e.g. all sources are organized in jvmMain/commonMain subfolders (as the
-					// case with the Kotlin standard library sources), Mercury will place the output file at a different
-					// path than the input file, which makes it impossible for us to easily find the correct input file,
-					// so we'll just skip such files for now.
 					return FileVisitResult.CONTINUE;
 				}
 

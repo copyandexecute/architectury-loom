@@ -39,10 +39,12 @@ import java.util.jar.Manifest;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonSyntaxException;
 import org.gradle.api.Project;
+import org.jetbrains.annotations.VisibleForTesting;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.LoomGradlePlugin;
 import net.fabricmc.loom.configuration.InstallerData;
 import net.fabricmc.loom.util.Constants;
@@ -53,13 +55,19 @@ import net.fabricmc.loom.util.gradle.GradleUtils;
 
 // ARCH: isFabricMod means "is mod on current platform"
 public record ArtifactMetadata(boolean isFabricMod, RemapRequirements remapRequirements, @Nullable InstallerData installerData, MixinRemapType mixinRemapType, List<String> knownIdyBsms) {
+	private static final String INSTALLER_PATH = "fabric-installer.json";
+
 	private static final Logger LOGGER = LoggerFactory.getLogger(ArtifactMetadata.class);
 
+	// ARCH: Quilt support
+	private static final String QUILT_INSTALLER_PATH = "quilt_installer.json";
+
+	@VisibleForTesting
 	public static ArtifactMetadata create(ArtifactRef artifact, String currentLoomVersion, MixinRemapType defaultMixinRemapType) throws IOException {
-		return create(null, artifact, currentLoomVersion, defaultMixinRemapType, ModPlatform.FABRIC);
+		return create(null, artifact, currentLoomVersion, ModPlatform.FABRIC, defaultMixinRemapType);
 	}
 
-	public static ArtifactMetadata create(@Nullable Project project, ArtifactRef artifact, String currentLoomVersion, MixinRemapType defaultMixinRemapType, ModPlatform platform) throws IOException {
+	public static ArtifactMetadata create(@Nullable Project project, ArtifactRef artifact, String currentLoomVersion, ModPlatform platform, MixinRemapType defaultMixinRemapType) throws IOException {
 		boolean isFabricMod;
 		RemapRequirements remapRequirements = RemapRequirements.DEFAULT;
 		InstallerData installerData = null;
@@ -95,7 +103,7 @@ public record ArtifactMetadata(boolean isFabricMod, RemapRequirements remapRequi
 					} catch (IllegalArgumentException e) {
 						throw new IllegalStateException("Unknown mixin remap type: " + mixinRemapType);
 					}
-				} else if (mixinConfigs != null && platform == ModPlatform.FORGE && hasRefmaplessMixinConfig(fs, mixinConfigs)) {
+				} else if (mixinConfigs != null && !mixinConfigs.isBlank() && platform == ModPlatform.FORGE && hasRefmaplessMixinConfig(fs, mixinConfigs)) {
 					// On Forge, we support both mixins with and without refmaps.
 					// Check for mixins without them, and if any are found, mark the remap type as static.
 					refmapRemapType = MixinRemapType.STATIC;
@@ -111,7 +119,7 @@ public record ArtifactMetadata(boolean isFabricMod, RemapRequirements remapRequi
 				}
 			}
 
-			final String installerFile = platform == ModPlatform.QUILT ? InstallerData.QUILT_INSTALLER_PATH : InstallerData.INSTALLER_PATH;
+			final String installerFile = platform == ModPlatform.QUILT ? QUILT_INSTALLER_PATH : INSTALLER_PATH;
 			final Path installerPath = fs.getPath(installerFile);
 
 			if (isFabricMod && Files.exists(installerPath)) {
@@ -200,6 +208,18 @@ public record ArtifactMetadata(boolean isFabricMod, RemapRequirements remapRequi
 
 		public String manifestValue() {
 			return name().toLowerCase(Locale.ROOT);
+		}
+
+		public static MixinRemapType getDefaultValue(Project project) {
+			final LoomGradleExtension extension = LoomGradleExtension.get(project);
+
+			// Upstream logic: STATIC on unobf, MIXIN otherwise
+			if (extension.getMetadataProvider().isUnobfuscated()) return STATIC;
+
+			// We change the default to STATIC on NeoForge or Forge 50+.
+			if (extension.isForgeLike() && extension.getForgeProvider().usesMojangAtRuntime()) return STATIC;
+
+			return MIXIN;
 		}
 	}
 }
