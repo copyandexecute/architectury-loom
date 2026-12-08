@@ -59,7 +59,7 @@ public record McpConfigData(
 		String version = json.get("version").getAsString();
 		JsonObject data = json.getAsJsonObject("data");
 		@Nullable String mappingsPath = data.has("mappings") ? data.get("mappings").getAsString() : null;
-		boolean official = json.has("official") && json.getAsJsonPrimitive("official").getAsBoolean();
+		boolean official = mappingsPath == null || json.has("official") && json.getAsJsonPrimitive("official").getAsBoolean();
 
 		JsonObject stepsJson = json.getAsJsonObject("steps");
 		Map<String, List<McpConfigStep>> steps = new HashMap<>();
