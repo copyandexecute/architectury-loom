@@ -122,7 +122,7 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 		final List<String> missingTargets = new ArrayList<>();
 
 		for (AccessTransformerEntry entry : accessTransformers) {
-			final AccessTransformSet entrySet = readAndRemap(context, entry);
+			final AccessTransformSet entrySet = readAndRemap(jar, context, entry);
 			accessTransformSet.merge(entrySet);
 
 			if (entry instanceof AccessTransformerEntry.Standalone) {
@@ -145,7 +145,7 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 		return accessTransformerPath;
 	}
 
-	private AccessTransformSet readAndRemap(ProcessorContext context, AccessTransformerEntry entry) throws IOException {
+	private AccessTransformSet readAndRemap(Path jar, ProcessorContext context, AccessTransformerEntry entry) throws IOException {
 		final AccessTransformSet accessTransformSet;
 
 		try (Reader reader = entry.openReader()) {
@@ -158,7 +158,11 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 			return accessTransformSet;
 		}
 
-		return accessTransformSet.remap(context.getMappings(), IntermediaryNamespaces.intermediary(project), MappingsNamespace.NAMED.toString());
+		final String from = IntermediaryNamespaces.intermediary(project);
+		final String to = MappingsNamespace.NAMED.toString();
+		final AccessTransformSet remapped = accessTransformSet.remap(context.getMappings(), from, to);
+		InheritedMethodRemapper.remap(jar, remapped, context.getMappings(), from, to);
+		return remapped;
 	}
 
 	@Override
