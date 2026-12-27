@@ -33,6 +33,8 @@ import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import dev.architectury.loom.forge.minecraft.MinecraftPatchedProvider;
+
 import net.fabricmc.loom.configuration.ConfigContext;
 import net.fabricmc.loom.configuration.mods.dependency.LocalMavenHelper;
 import net.fabricmc.loom.configuration.processors.MinecraftJarProcessorManager;
@@ -67,7 +69,8 @@ public abstract class ProcessedNamedMinecraftProvider<M extends MinecraftProvide
 
 		boolean requiresProcessing = shouldRefreshOutputs(context) || parentMinecraftJars.stream()
 				.map(this::getProcessedPath)
-				.anyMatch(jarProcessorManager::requiresProcessingJar);
+				.anyMatch(jarProcessorManager::requiresProcessingJar)
+				|| hasOutdatedPatchVersion(parentMinecraftJars);
 
 		if (requiresProcessing) {
 			processJars(minecraftJarOutputMap, context.configContext());
@@ -79,6 +82,18 @@ public abstract class ProcessedNamedMinecraftProvider<M extends MinecraftProvide
 		}
 
 		return List.copyOf(minecraftJarOutputMap.values());
+	}
+
+	private boolean hasOutdatedPatchVersion(List<MinecraftJar> parentMinecraftJars) throws IOException {
+		for (MinecraftJar parentJar : parentMinecraftJars) {
+			String parentVersion = MinecraftPatchedProvider.readLoomPatchVersion(parentJar.getPath());
+
+			if (!Objects.equals(parentVersion, MinecraftPatchedProvider.readLoomPatchVersion(getProcessedPath(parentJar)))) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	@Override

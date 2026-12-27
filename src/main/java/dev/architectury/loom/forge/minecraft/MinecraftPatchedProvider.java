@@ -73,6 +73,7 @@ import dev.architectury.loom.util.function.FsPathConsumer;
 import org.gradle.api.Project;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -102,7 +103,7 @@ import net.fabricmc.tinyremapper.extension.mixin.MixinExtension;
 
 public class MinecraftPatchedProvider {
 	private static final String LOOM_PATCH_VERSION_KEY = "Loom-Patch-Version";
-	private static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.1";
+	private static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.2";
 	private static final String NAME_MAPPING_SERVICE_PATH = "/inject/META-INF/services/cpw.mods.modlauncher.api.INameMappingService";
 
 	// The version where the bug was introduced.
@@ -502,18 +503,22 @@ public class MinecraftPatchedProvider {
 		return getExtension().getForgeUserdevProvider().getUserdevJar();
 	}
 
-	protected boolean isPatchedJarUpToDate(Path jar) throws IOException {
-		if (Files.notExists(jar)) return false;
-
+	@Nullable
+	public static String readLoomPatchVersion(Path jar) throws IOException {
 		byte[] manifestBytes = ZipUtils.unpackNullable(jar, "META-INF/MANIFEST.MF");
 
 		if (manifestBytes == null) {
-			return false;
+			return null;
 		}
 
 		Manifest manifest = new Manifest(new ByteArrayInputStream(manifestBytes));
-		Attributes attributes = manifest.getMainAttributes();
-		String value = attributes.getValue(LOOM_PATCH_VERSION_KEY);
+		return manifest.getMainAttributes().getValue(LOOM_PATCH_VERSION_KEY);
+	}
+
+	protected boolean isPatchedJarUpToDate(Path jar) throws IOException {
+		if (Files.notExists(jar)) return false;
+
+		String value = readLoomPatchVersion(jar);
 
 		if (Objects.equals(value, CURRENT_LOOM_PATCH_VERSION)) {
 			return true;
@@ -570,7 +575,10 @@ public class MinecraftPatchedProvider {
 		copyUserdevFiles(forgeUserdevJar, mcOutput);
 		remapCoreMods(mcOutput, serviceFactory);
 		applyLoomPatchVersion(mcOutput);
-		stripAutomaticModuleName(mcOutput);
+
+		if (!getExtension().getForgeProvider().usesMojangAtRuntime()) {
+			stripAutomaticModuleName(mcOutput);
+		}
 	}
 
 	private void stripAutomaticModuleName(Path jarPath) throws IOException {
