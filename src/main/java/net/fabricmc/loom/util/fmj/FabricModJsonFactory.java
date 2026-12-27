@@ -48,6 +48,7 @@ import org.slf4j.LoggerFactory;
 
 import net.fabricmc.loom.LoomGradlePlugin;
 import net.fabricmc.loom.util.FileSystemUtil;
+import net.fabricmc.loom.util.FileValueCache;
 import net.fabricmc.loom.util.ModPlatform;
 import net.fabricmc.loom.util.ZipUtils;
 import net.fabricmc.loom.util.gradle.SourceSetHelper;
@@ -56,6 +57,7 @@ public final class FabricModJsonFactory {
 	public static final String FABRIC_MOD_JSON = "fabric.mod.json";
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(FabricModJsonFactory.class);
+	private static final FileValueCache<FabricModJson> MODS_BY_ZIP = new FileValueCache<>(FabricModJsonFactory::readFromZip);
 
 	private FabricModJsonFactory() {
 	}
@@ -102,6 +104,15 @@ public final class FabricModJsonFactory {
 
 	@Nullable
 	public static FabricModJson createFromZipNullable(Path zipPath) {
+		try {
+			return MODS_BY_ZIP.get(zipPath);
+		} catch (IOException e) {
+			throw new UncheckedIOException("Failed to read zip: " + zipPath, e);
+		}
+	}
+
+	@Nullable
+	private static FabricModJson readFromZip(Path zipPath) {
 		JsonObject jsonObject;
 
 		try {

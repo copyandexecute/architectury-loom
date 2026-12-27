@@ -207,11 +207,10 @@ public class ForgeLibrariesProvider {
 		final Path inputJar = artifact.getFile().toPath();
 		final Path outputJar = mavenHelper.getOutputFile(null);
 
-		final TinyMappingsService mappingsService = mappingConfiguration.getMappingsService(project, serviceFactory, MappingOption.DEFAULT);
-		final MappingTree mappings = mappingsService.getMappingTree();
-
 		// Modify jar.
 		if (!Files.exists(outputJar) || extension.refreshDeps()) {
+			final TinyMappingsService mappingsService = mappingConfiguration.getMappingsService(project, serviceFactory, MappingOption.DEFAULT);
+			final MappingTree mappings = mappingsService.getMappingTree();
 			mavenHelper.copyToMaven(inputJar, null);
 
 			try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(outputJar, false)) {

@@ -57,10 +57,12 @@ import org.slf4j.LoggerFactory;
 
 import net.fabricmc.loom.util.AttributeHelper;
 import net.fabricmc.loom.util.Checksum;
+import net.fabricmc.loom.util.FileValueCache;
 
 public final class Download {
 	private static final String E_TAG = "ETag";
 	private static final Logger LOGGER = LoggerFactory.getLogger(Download.class);
+	private static final FileValueCache<Checksum.Result> SHA1_CHECKSUMS = new FileValueCache<>(path -> Checksum.of(path).sha1());
 	private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
 			.executor(Executors.newVirtualThreadPerTaskExecutor())
 			.followRedirects(HttpClient.Redirect.ALWAYS)
@@ -349,7 +351,7 @@ public final class Download {
 
 		try {
 			Checksum.Result computedHash = switch (algorithm) {
-			case "sha1" -> Checksum.of(path).sha1();
+			case "sha1" -> SHA1_CHECKSUMS.get(path);
 			default -> throw error("Unsupported hash algorithm (%s)", algorithm);
 			};
 
