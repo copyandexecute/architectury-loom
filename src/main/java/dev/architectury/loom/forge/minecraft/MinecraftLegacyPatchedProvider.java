@@ -94,7 +94,7 @@ public class MinecraftLegacyPatchedProvider extends MinecraftPatchedProvider {
 	public void provide(ServiceFactory serviceFactory) throws Exception {
 		String forgeVersion = getExtension().getForgeProvider().getVersion().getCombined();
 		Path forgeWorkingDir = ForgeProvider.getForgeCache(project);
-		String patchId = "forge-" + forgeVersion + "-";
+		String patchId = "forge-" + forgeVersion + "-" + CURRENT_LOOM_PATCH_VERSION + "-";
 
 		minecraftProvider.setJarPrefix(patchId);
 

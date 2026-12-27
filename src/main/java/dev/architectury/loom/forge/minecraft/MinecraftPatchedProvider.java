@@ -102,7 +102,7 @@ import net.fabricmc.tinyremapper.extension.mixin.MixinExtension;
 
 public class MinecraftPatchedProvider {
 	private static final String LOOM_PATCH_VERSION_KEY = "Loom-Patch-Version";
-	private static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.2";
+	protected static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.2";
 	private static final String NAME_MAPPING_SERVICE_PATH = "/inject/META-INF/services/cpw.mods.modlauncher.api.INameMappingService";
 
 	// The version where the bug was introduced.
@@ -153,7 +153,7 @@ public class MinecraftPatchedProvider {
 		Path forgeWorkingDir = ForgeProvider.getForgeCache(project);
 		// Note: strings used instead of platform id since FML requires one of these exact strings
 		// depending on the loader to recognise Minecraft.
-		String patchId = (getExtension().isNeoForge() ? "neoforge" : "forge") + "-" + forgeVersion + "-";
+		String patchId = (getExtension().isNeoForge() ? "neoforge" : "forge") + "-" + forgeVersion + "-" + CURRENT_LOOM_PATCH_VERSION + "-";
 
 		minecraftProvider.setJarPrefix(patchId);
 
