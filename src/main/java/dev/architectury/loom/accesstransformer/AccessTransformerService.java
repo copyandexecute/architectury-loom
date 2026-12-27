@@ -11,6 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import dev.architectury.loom.forge.AccessTransformSetMapper;
@@ -134,10 +135,14 @@ public final class AccessTransformerService extends Service<AccessTransformerSer
 	 * - Missing return types on constructors
 	 */
 	public static List<String> extractAndFilterLegacyAts(Path jar, UserdevConfig.AccessTransformerLocation location, TempFiles tempFiles) throws IOException {
-		return extractAccessTransformers(jar, location, tempFiles);
+		return extractAccessTransformers(jar, location, tempFiles, AccessTransformerService::filterLegacyAtWildcards);
 	}
 
-	private static List<String> extractAccessTransformers(Path jar, UserdevConfig.AccessTransformerLocation location, TempFiles tempFiles) throws IOException {
+	public static List<String> extractAccessTransformers(Path jar, UserdevConfig.AccessTransformerLocation location, TempFiles tempFiles) throws IOException {
+		return extractAccessTransformers(jar, location, tempFiles, UnaryOperator.identity());
+	}
+
+	private static List<String> extractAccessTransformers(Path jar, UserdevConfig.AccessTransformerLocation location, TempFiles tempFiles, UnaryOperator<String> converter) throws IOException {
 		final List<String> extracted = new ArrayList<>();
 
 		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(jar)) {
@@ -150,13 +155,10 @@ public final class AccessTransformerService extends Service<AccessTransformerSer
 					continue;
 				}
 
-				// Filter out legacy AT wildcards that the modern parser doesn't support
-				// (e.g., "* # all fields" or "*() # all methods")
-				String content = new String(atBytes, java.nio.charset.StandardCharsets.UTF_8);
-				String filtered = filterLegacyAtWildcards(content);
+				String content = converter.apply(new String(atBytes, java.nio.charset.StandardCharsets.UTF_8));
 
 				Path tmpFile = tempFiles.file("at-conf", ".cfg");
-				Files.write(tmpFile, filtered.getBytes(java.nio.charset.StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+				Files.write(tmpFile, content.getBytes(java.nio.charset.StandardCharsets.UTF_8), StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
 				extracted.add(tmpFile.toAbsolutePath().toString());
 			}
 		}
