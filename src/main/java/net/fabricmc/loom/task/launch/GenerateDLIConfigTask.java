@@ -300,9 +300,10 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 							.argument("data", forgeInputs.legacyDataGenDir());
 				}
 
-				launchConfig.property("mixin.env.remapRefMap", String.valueOf(hasPlatformMappingFile));
+				final boolean remapsMixins = hasPlatformMappingFile && !forgeInputs.mojangAtRuntime();
+				launchConfig.property("mixin.env.remapRefMap", String.valueOf(remapsMixins));
 
-				if (hasPlatformMappingFile) {
+				if (remapsMixins) {
 					if (!forgeInputs.legacyForge() && forgeInputs.useCustomMixin()) {
 						// See mixin remapper service in forge-runtime
 						launchConfig
@@ -427,6 +428,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 			String legacyDataGenDir,
 			Set<String> mixinConfigs,
 			boolean useCustomMixin,
+			boolean mojangAtRuntime,
 			@Nullable String srgToNamedSrg
 	) implements Serializable {
 		public ForgeInputs(Project project, LoomGradleExtension extension) {
@@ -436,6 +438,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 					project.file("src/generated/resources").getAbsolutePath(),
 					extension.getForge().getMixinConfigs().get(),
 					extension.getForge().getUseCustomMixin().get(),
+					extension.getForgeProvider().usesMojangAtRuntime(),
 					!extension.disableObfuscation() ? extension.getMappingConfiguration().srgToNamedSrg.toAbsolutePath().toString() : null
 			);
 		}
