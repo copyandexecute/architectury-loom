@@ -89,6 +89,7 @@ import net.fabricmc.loom.configuration.providers.minecraft.MinecraftMetadataProv
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.MinecraftSourceSets;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.AbstractMappedMinecraftProvider;
+import net.fabricmc.loom.configuration.providers.minecraft.mapped.AppliedProcessorHashes;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.IntermediaryMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.MojangMappedMinecraftProvider;
 import net.fabricmc.loom.configuration.providers.minecraft.mapped.NamedMinecraftProvider;
@@ -352,12 +353,11 @@ public abstract class CompileConfiguration implements Runnable {
 
 			for (var minecraftJar : baseNamedProvider.getMinecraftJars()) {
 				final Path jarPath = minecraftJar.getPath();
-				final Path hashFile = jarPath.resolveSibling(jarPath.getFileName() + ".processed");
-				final String existingHash = Files.exists(hashFile) ? Files.readString(hashFile).trim() : "";
+				final AppliedProcessorHashes appliedHashes = AppliedProcessorHashes.of(jarPath);
 
-				if (!processorHash.equals(existingHash)) {
+				if (!appliedHashes.contains(processorHash)) {
 					minecraftJarProcessorManager.processJar(jarPath, new ProcessorContextImpl(configContext, minecraftJar));
-					Files.writeString(hashFile, processorHash);
+					appliedHashes.add(processorHash);
 				}
 			}
 		}

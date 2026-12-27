@@ -355,6 +355,7 @@ public abstract class AbstractMappedMinecraftProvider<M extends MinecraftProvide
 		for (RemappedJars remappedJar : remappedJars) {
 			Files.deleteIfExists(remappedJar.outputJarPath());
 			Files.deleteIfExists(getBackupJarPath(remappedJar.outputJar()));
+			AppliedProcessorHashes.delete(remappedJar.outputJarPath());
 		}
 	}
 
