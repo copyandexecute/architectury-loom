@@ -570,29 +570,6 @@ public class MinecraftPatchedProvider {
 		copyUserdevFiles(forgeUserdevJar, mcOutput);
 		remapCoreMods(mcOutput, serviceFactory);
 		applyLoomPatchVersion(mcOutput);
-		stripAutomaticModuleName(mcOutput);
-	}
-
-	private void stripAutomaticModuleName(Path jarPath) throws IOException {
-		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(jarPath, false)) {
-			Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
-
-			if (Files.exists(manifestPath)) {
-				Manifest manifest = new Manifest();
-
-				try (InputStream is = Files.newInputStream(manifestPath)) {
-					manifest.read(is);
-				}
-
-				if (manifest.getMainAttributes().remove(new Attributes.Name("Automatic-Module-Name")) != null) {
-					try (OutputStream os = Files.newOutputStream(manifestPath)) {
-						manifest.write(os);
-					}
-
-					logger.lifecycle(":stripped Automatic-Module-Name from {}", jarPath.getFileName());
-				}
-			}
-		}
 	}
 
 	private void remapCoreMods(Path patchedJar, ServiceFactory serviceFactory) throws Exception {
