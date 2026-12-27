@@ -300,9 +300,10 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 							.argument("data", forgeInputs.legacyDataGenDir());
 				}
 
-				launchConfig.property("mixin.env.remapRefMap", String.valueOf(hasPlatformMappingFile));
+				final boolean remapRefMap = hasPlatformMappingFile && !forgeInputs.mojangAtRuntime();
+				launchConfig.property("mixin.env.remapRefMap", String.valueOf(remapRefMap));
 
-				if (hasPlatformMappingFile) {
+				if (remapRefMap) {
 					if (!forgeInputs.legacyForge() && forgeInputs.useCustomMixin()) {
 						// See mixin remapper service in forge-runtime
 						launchConfig
@@ -423,6 +424,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 	@ApiStatus.Internal
 	public record ForgeInputs(
 			boolean legacyForge,
+			boolean mojangAtRuntime,
 			List<String> dataGenMods,
 			String legacyDataGenDir,
 			Set<String> mixinConfigs,
@@ -432,6 +434,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 		public ForgeInputs(Project project, LoomGradleExtension extension) {
 			this(
 					extension.isLegacyForge(),
+					extension.getForgeProvider().usesMojangAtRuntime(),
 					extension.getForge().getDataGenMods(),
 					project.file("src/generated/resources").getAbsolutePath(),
 					extension.getForge().getMixinConfigs().get(),
