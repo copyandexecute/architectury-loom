@@ -184,6 +184,10 @@ public class ForgeLibrariesProvider {
 			LoomVersions unprotect = isFancyModLoader10OrNewer ? LoomVersions.UNPROTECT_FANCYMODLOADER10 : LoomVersions.UNPROTECT_MODLAUNCHER;
 			DependencyProvider.addDependency(project, unprotect.mavenNotation(), Constants.Configurations.FORGE_EXTRA);
 		}
+
+		if (extension.isForge() && !extension.disableObfuscation() && !extension.getForgeProvider().usesMojangAtRuntime()) {
+			DependencyProvider.addDependency(project, LoomVersions.MIXIN_REMAPPER_SERVICE.mavenNotation(), Constants.Configurations.FORGE_EXTRA);
+		}
 	}
 
 	// Returns a Gradle dependency notation.

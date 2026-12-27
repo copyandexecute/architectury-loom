@@ -182,7 +182,6 @@ public abstract class LoomConfigurations implements Runnable {
 			// Add Forge-only dev-time dependencies for obfuscated version
 			if (extension.isForge() && !extension.disableObfuscation()) {
 				getDependencies().add(Constants.Configurations.FORGE_EXTRA, LoomVersions.NAMING_SERVICE.mavenNotation());
-				getDependencies().add(Constants.Configurations.FORGE_EXTRA, LoomVersions.MIXIN_REMAPPER_SERVICE.mavenNotation());
 				getDependencies().add(Constants.Configurations.FORGE_EXTRA, LoomVersions.MCP_ANNOTATIONS.mavenNotation());
 			}
 		}
