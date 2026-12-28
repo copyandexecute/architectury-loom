@@ -126,10 +126,6 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 
 	@ApiStatus.Internal
 	@Input
-	protected abstract SetProperty<RunConfigArgs> getRunConfigArgs();
-
-	@ApiStatus.Internal
-	@Input
 	@Optional
 	protected abstract Property<ForgeInputs> getForgeInputs();
 
@@ -175,14 +171,6 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 			getPlatformMappingFile().finalizeValue();
 			getMappingJars().from(getProject().getConfigurations().getByName(Constants.Configurations.MAPPINGS_FINAL));
 		}
-
-		getRunConfigArgs().addAll(getProject().provider(() ->
-				getExtension().getRunConfigs().stream()
-						.filter(settings -> !settings.getProgramArgs().isEmpty())
-						.map(settings -> new RunConfigArgs(
-								settings.getEnvironment().toLowerCase(Locale.ROOT),
-								List.copyOf(settings.getProgramArgs())))
-						.toList()));
 
 		if (getExtension().isForgeLike()) {
 			getRunTemplates().addAll(getProject().provider(() -> {
@@ -300,9 +288,10 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 							.argument("data", forgeInputs.legacyDataGenDir());
 				}
 
-				launchConfig.property("mixin.env.remapRefMap", String.valueOf(hasPlatformMappingFile));
+				final boolean remapsMixins = hasPlatformMappingFile && !forgeInputs.mojangAtRuntime();
+				launchConfig.property("mixin.env.remapRefMap", String.valueOf(remapsMixins));
 
-				if (hasPlatformMappingFile) {
+				if (remapsMixins) {
 					if (!forgeInputs.legacyForge() && forgeInputs.useCustomMixin()) {
 						// See mixin remapper service in forge-runtime
 						launchConfig
@@ -337,12 +326,6 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 				for (Map.Entry<String, String> property : template.props().entrySet()) {
 					launchConfig.property(env, property.getKey(), property.getValue());
 				}
-			}
-		}
-
-		for (RunConfigArgs args : getRunConfigArgs().get()) {
-			for (String argument : args.programArgs()) {
-				launchConfig.argument(args.environment(), argument);
 			}
 		}
 
@@ -417,16 +400,13 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 	}
 
 	@ApiStatus.Internal
-	public record RunConfigArgs(String environment, List<String> programArgs) implements Serializable {
-	}
-
-	@ApiStatus.Internal
 	public record ForgeInputs(
 			boolean legacyForge,
 			List<String> dataGenMods,
 			String legacyDataGenDir,
 			Set<String> mixinConfigs,
 			boolean useCustomMixin,
+			boolean mojangAtRuntime,
 			@Nullable String srgToNamedSrg
 	) implements Serializable {
 		public ForgeInputs(Project project, LoomGradleExtension extension) {
@@ -436,6 +416,7 @@ public abstract class GenerateDLIConfigTask extends AbstractLoomTask {
 					project.file("src/generated/resources").getAbsolutePath(),
 					extension.getForge().getMixinConfigs().get(),
 					extension.getForge().getUseCustomMixin().get(),
+					extension.getForgeProvider().usesMojangAtRuntime(),
 					!extension.disableObfuscation() ? extension.getMappingConfiguration().srgToNamedSrg.toAbsolutePath().toString() : null
 			);
 		}

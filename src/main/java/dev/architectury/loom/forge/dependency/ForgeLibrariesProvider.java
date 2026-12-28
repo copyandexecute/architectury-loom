@@ -184,6 +184,10 @@ public class ForgeLibrariesProvider {
 			LoomVersions unprotect = isFancyModLoader10OrNewer ? LoomVersions.UNPROTECT_FANCYMODLOADER10 : LoomVersions.UNPROTECT_MODLAUNCHER;
 			DependencyProvider.addDependency(project, unprotect.mavenNotation(), Constants.Configurations.FORGE_EXTRA);
 		}
+
+		if (extension.isForge() && !extension.disableObfuscation() && !extension.getForgeProvider().usesMojangAtRuntime()) {
+			DependencyProvider.addDependency(project, LoomVersions.MIXIN_REMAPPER_SERVICE.mavenNotation(), Constants.Configurations.FORGE_EXTRA);
+		}
 	}
 
 	// Returns a Gradle dependency notation.
@@ -207,11 +211,10 @@ public class ForgeLibrariesProvider {
 		final Path inputJar = artifact.getFile().toPath();
 		final Path outputJar = mavenHelper.getOutputFile(null);
 
-		final TinyMappingsService mappingsService = mappingConfiguration.getMappingsService(project, serviceFactory, MappingOption.DEFAULT);
-		final MappingTree mappings = mappingsService.getMappingTree();
-
 		// Modify jar.
 		if (!Files.exists(outputJar) || extension.refreshDeps()) {
+			final TinyMappingsService mappingsService = mappingConfiguration.getMappingsService(project, serviceFactory, MappingOption.DEFAULT);
+			final MappingTree mappings = mappingsService.getMappingTree();
 			mavenHelper.copyToMaven(inputJar, null);
 
 			try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(outputJar, false)) {

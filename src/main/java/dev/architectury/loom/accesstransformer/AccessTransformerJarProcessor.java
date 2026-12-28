@@ -108,7 +108,7 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 			LOGGER.lifecycle(":applying project access transformers");
 			final Path tempInput = tempFiles.file("input", ".jar");
 			Files.copy(jar, tempInput, StandardCopyOption.REPLACE_EXISTING);
-			final Path atPath = mergeAndRemapAccessTransformers(context, spec.accessTransformers(), tempFiles);
+			final Path atPath = mergeAndRemapAccessTransformers(jar, context, spec.accessTransformers(), tempFiles);
 
 			final AccessTransformerService service = serviceFactory.get(AccessTransformerService.createOptions(project, atPath.toAbsolutePath()));
 			service.execute(tempInput, jar);
@@ -117,19 +117,21 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 		}
 	}
 
-	private Path mergeAndRemapAccessTransformers(ProcessorContext context, List<AccessTransformerEntry> accessTransformers, TempFiles tempFiles) throws IOException {
-		AccessTransformSet accessTransformSet = AccessTransformSet.create();
+	private Path mergeAndRemapAccessTransformers(Path jar, ProcessorContext context, List<AccessTransformerEntry> accessTransformers, TempFiles tempFiles) throws IOException {
+		final AccessTransformSet accessTransformSet = AccessTransformSet.create();
+		final List<String> missingTargets = new ArrayList<>();
 
 		for (AccessTransformerEntry entry : accessTransformers) {
-			try (Reader reader = entry.openReader()) {
-				accessTransformSet.merge(AccessTransformFormats.FML.read(reader));
-			} catch (IOException e) {
-				throw new IOException("Could not read access transformer " + entry, e);
+			final AccessTransformSet entrySet = readAndRemap(jar, context, entry);
+			accessTransformSet.merge(entrySet);
+
+			if (entry instanceof AccessTransformerEntry.Standalone) {
+				AccessTransformerValidator.findMissingTargets(jar, entrySet).forEach(target -> missingTargets.add(entry + ": " + target));
 			}
 		}
 
-		if (!context.disableObfuscation()) {
-			accessTransformSet = accessTransformSet.remap(context.getMappings(), IntermediaryNamespaces.intermediary(project), MappingsNamespace.NAMED.toString());
+		if (!missingTargets.isEmpty()) {
+			throw new IllegalStateException("Access transformers target classes or members that do not exist:\n" + String.join("\n", missingTargets));
 		}
 
 		final Path accessTransformerPath = tempFiles.file("accesstransformer-merged", ".cfg");
@@ -141,6 +143,26 @@ public class AccessTransformerJarProcessor implements MinecraftJarProcessor<Acce
 		}
 
 		return accessTransformerPath;
+	}
+
+	private AccessTransformSet readAndRemap(Path jar, ProcessorContext context, AccessTransformerEntry entry) throws IOException {
+		final AccessTransformSet accessTransformSet;
+
+		try (Reader reader = entry.openReader()) {
+			accessTransformSet = AccessTransformFormats.FML.read(reader);
+		} catch (IOException e) {
+			throw new IOException("Could not read access transformer " + entry, e);
+		}
+
+		if (context.disableObfuscation()) {
+			return accessTransformSet;
+		}
+
+		final String from = IntermediaryNamespaces.intermediary(project);
+		final String to = MappingsNamespace.NAMED.toString();
+		final AccessTransformSet remapped = accessTransformSet.remap(context.getMappings(), from, to);
+		InheritedMethodRemapper.remap(jar, remapped, context.getMappings(), from, to);
+		return remapped;
 	}
 
 	@Override

@@ -29,7 +29,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
@@ -42,11 +45,14 @@ import dev.architectury.loom.forge.config.UserdevConfig;
 import dev.architectury.loom.util.DependencyDownloader;
 import org.gradle.api.NamedDomainObjectSet;
 import org.gradle.api.Project;
+import org.gradle.api.artifacts.ModuleVersionIdentifier;
 
 import net.fabricmc.loom.LoomGradleExtension;
 import net.fabricmc.loom.util.Constants;
 
 public class ForgeRunsProvider implements ConfigValue.Resolver {
+	private static final Pattern MODULE_NOTATION = Pattern.compile("(?<id>[^:]+:[^:]+):(?<version>[^:@]+)(?<suffix>.*)");
+
 	private final Project project;
 	private final LoomGradleExtension extension;
 	private final JsonObject json;
@@ -120,8 +126,10 @@ public class ForgeRunsProvider implements ConfigValue.Resolver {
 		} else if (key.equals("mcp_mappings")) {
 			string = "loom.stub";
 		} else if (key.equals("modules")) {
+			final Map<String, String> runtimeVersions = runtimeLibraryVersions();
 			string = StreamSupport.stream(json.getAsJsonArray("modules").spliterator(), false)
 					.map(JsonElement::getAsString)
+					.map(module -> withRuntimeVersion(module, runtimeVersions))
 					.flatMap(str -> {
 						if (str.contains(":")) {
 							return DependencyDownloader.download(project, str, false, false).getFiles().stream()
@@ -140,6 +148,26 @@ public class ForgeRunsProvider implements ConfigValue.Resolver {
 		}
 
 		return string;
+	}
+
+	private Map<String, String> runtimeLibraryVersions() {
+		return project.getConfigurations().getByName(Constants.Configurations.FORGE_RUNTIME_LIBRARY)
+				.getResolvedConfiguration()
+				.getResolvedArtifacts()
+				.stream()
+				.map(artifact -> artifact.getModuleVersion().getId())
+				.collect(Collectors.toMap(id -> id.getGroup() + ":" + id.getName(), ModuleVersionIdentifier::getVersion, (first, second) -> first));
+	}
+
+	static String withRuntimeVersion(String module, Map<String, String> runtimeVersions) {
+		final Matcher matcher = MODULE_NOTATION.matcher(module);
+
+		if (!matcher.matches()) {
+			return module;
+		}
+
+		final String version = runtimeVersions.getOrDefault(matcher.group("id"), matcher.group("version"));
+		return matcher.group("id") + ":" + version + matcher.group("suffix");
 	}
 
 	private Set<File> runtimeClasspath() {

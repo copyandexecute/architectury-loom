@@ -26,9 +26,11 @@ package net.fabricmc.loom.configuration.providers.minecraft;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Function;
 
 import org.gradle.api.Project;
@@ -41,9 +43,13 @@ import net.fabricmc.loom.configuration.ConfigContext;
 import net.fabricmc.loom.configuration.DependencyInfo;
 import net.fabricmc.loom.configuration.providers.minecraft.ManifestLocations.ManifestLocation;
 import net.fabricmc.loom.util.Constants;
+import net.fabricmc.loom.util.FileValueCache;
 import net.fabricmc.loom.util.download.DownloadBuilder;
 
 public final class MinecraftMetadataProvider {
+	private static final FileValueCache<VersionsManifest> VERSION_MANIFESTS = new FileValueCache<>(file -> readJson(file, VersionsManifest.class));
+	private static final FileValueCache<MinecraftVersionMeta> VERSION_METAS = new FileValueCache<>(file -> readJson(file, MinecraftVersionMeta.class));
+
 	private final Options options;
 	private final Function<String, DownloadBuilder> download;
 
@@ -141,8 +147,7 @@ public final class MinecraftMetadataProvider {
 		}
 
 		final Path cacheFile = location.cacheFile(options.userCache());
-		final String versionManifest = builder.downloadString(cacheFile);
-		final VersionsManifest manifest = LoomGradlePlugin.GSON.fromJson(versionManifest, VersionsManifest.class);
+		final VersionsManifest manifest = Objects.requireNonNull(downloadAndRead(builder, cacheFile, VERSION_MANIFESTS));
 		final VersionsManifest.Version version = manifest.getVersion(options.minecraftVersion());
 
 		if (version != null) {
@@ -163,8 +168,18 @@ public final class MinecraftMetadataProvider {
 
 		final String fileName = getVersionMetaFileName();
 		final Path cacheFile = options.workingDir().resolve(fileName);
-		final String json = builder.downloadString(cacheFile);
-		return LoomGradlePlugin.GSON.fromJson(json, MinecraftVersionMeta.class);
+		return downloadAndRead(builder, cacheFile, VERSION_METAS);
+	}
+
+	private static <T> T downloadAndRead(DownloadBuilder builder, Path cacheFile, FileValueCache<T> cache) throws IOException {
+		synchronized (cache) {
+			builder.downloadPath(cacheFile);
+			return cache.get(cacheFile);
+		}
+	}
+
+	private static <T> T readJson(Path file, Class<T> type) throws IOException {
+		return LoomGradlePlugin.GSON.fromJson(Files.readString(file), type);
 	}
 
 	private String getVersionMetaFileName() {

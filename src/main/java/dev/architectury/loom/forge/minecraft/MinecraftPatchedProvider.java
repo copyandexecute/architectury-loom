@@ -73,6 +73,7 @@ import dev.architectury.loom.util.function.FsPathConsumer;
 import org.gradle.api.Project;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.logging.Logger;
+import org.jspecify.annotations.Nullable;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.ClassWriter;
@@ -87,6 +88,7 @@ import net.fabricmc.loom.configuration.providers.minecraft.MinecraftProvider;
 import net.fabricmc.loom.util.Check;
 import net.fabricmc.loom.util.Constants;
 import net.fabricmc.loom.util.FileSystemUtil;
+import net.fabricmc.loom.util.FileValueCache;
 import net.fabricmc.loom.util.LoomVersions;
 import net.fabricmc.loom.util.TinyRemapperHelper;
 import net.fabricmc.loom.util.ZipUtils;
@@ -102,7 +104,8 @@ import net.fabricmc.tinyremapper.extension.mixin.MixinExtension;
 
 public class MinecraftPatchedProvider {
 	private static final String LOOM_PATCH_VERSION_KEY = "Loom-Patch-Version";
-	private static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.1";
+	private static final FileValueCache<String> LOOM_PATCH_VERSIONS = new FileValueCache<>(MinecraftPatchedProvider::readLoomPatchVersion);
+	protected static final String CURRENT_LOOM_PATCH_VERSION = "10+norisk.2";
 	private static final String NAME_MAPPING_SERVICE_PATH = "/inject/META-INF/services/cpw.mods.modlauncher.api.INameMappingService";
 
 	// The version where the bug was introduced.
@@ -153,7 +156,7 @@ public class MinecraftPatchedProvider {
 		Path forgeWorkingDir = ForgeProvider.getForgeCache(project);
 		// Note: strings used instead of platform id since FML requires one of these exact strings
 		// depending on the loader to recognise Minecraft.
-		String patchId = (getExtension().isNeoForge() ? "neoforge" : "forge") + "-" + forgeVersion + "-";
+		String patchId = (getExtension().isNeoForge() ? "neoforge" : "forge") + "-" + forgeVersion + "-" + CURRENT_LOOM_PATCH_VERSION + "-";
 
 		minecraftProvider.setJarPrefix(patchId);
 
@@ -505,15 +508,7 @@ public class MinecraftPatchedProvider {
 	protected boolean isPatchedJarUpToDate(Path jar) throws IOException {
 		if (Files.notExists(jar)) return false;
 
-		byte[] manifestBytes = ZipUtils.unpackNullable(jar, "META-INF/MANIFEST.MF");
-
-		if (manifestBytes == null) {
-			return false;
-		}
-
-		Manifest manifest = new Manifest(new ByteArrayInputStream(manifestBytes));
-		Attributes attributes = manifest.getMainAttributes();
-		String value = attributes.getValue(LOOM_PATCH_VERSION_KEY);
+		String value = LOOM_PATCH_VERSIONS.get(jar);
 
 		if (Objects.equals(value, CURRENT_LOOM_PATCH_VERSION)) {
 			return true;
@@ -521,6 +516,17 @@ public class MinecraftPatchedProvider {
 			logger.lifecycle(":forge patched jars not up to date. current version: " + value);
 			return false;
 		}
+	}
+
+	@Nullable
+	private static String readLoomPatchVersion(Path jar) throws IOException {
+		byte[] manifestBytes = ZipUtils.unpackNullable(jar, "META-INF/MANIFEST.MF");
+
+		if (manifestBytes == null) {
+			return null;
+		}
+
+		return new Manifest(new ByteArrayInputStream(manifestBytes)).getMainAttributes().getValue(LOOM_PATCH_VERSION_KEY);
 	}
 
 	private void accessTransformForge(ServiceFactory serviceFactory) throws IOException {
@@ -570,29 +576,6 @@ public class MinecraftPatchedProvider {
 		copyUserdevFiles(forgeUserdevJar, mcOutput);
 		remapCoreMods(mcOutput, serviceFactory);
 		applyLoomPatchVersion(mcOutput);
-		stripAutomaticModuleName(mcOutput);
-	}
-
-	private void stripAutomaticModuleName(Path jarPath) throws IOException {
-		try (FileSystemUtil.Delegate fs = FileSystemUtil.getJarFileSystem(jarPath, false)) {
-			Path manifestPath = fs.getPath("META-INF", "MANIFEST.MF");
-
-			if (Files.exists(manifestPath)) {
-				Manifest manifest = new Manifest();
-
-				try (InputStream is = Files.newInputStream(manifestPath)) {
-					manifest.read(is);
-				}
-
-				if (manifest.getMainAttributes().remove(new Attributes.Name("Automatic-Module-Name")) != null) {
-					try (OutputStream os = Files.newOutputStream(manifestPath)) {
-						manifest.write(os);
-					}
-
-					logger.lifecycle(":stripped Automatic-Module-Name from {}", jarPath.getFileName());
-				}
-			}
-		}
 	}
 
 	private void remapCoreMods(Path patchedJar, ServiceFactory serviceFactory) throws Exception {

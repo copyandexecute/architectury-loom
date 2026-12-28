@@ -26,6 +26,7 @@ package net.fabricmc.loom.configuration;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -36,12 +37,14 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import net.fabricmc.loom.configuration.processors.speccontext.DebofConfiguration;
+import net.fabricmc.loom.util.FileValueCache;
 import net.fabricmc.loom.util.ZipUtils;
 import net.fabricmc.loom.util.fmj.FabricModJson;
 import net.fabricmc.loom.util.fmj.FabricModJsonFactory;
 
 public class DebofInstallerData {
 	private static final Logger LOGGER = LoggerFactory.getLogger(DebofInstallerData.class);
+	private static final FileValueCache<InstallerData> INSTALLERS = new FileValueCache<>(DebofInstallerData::readInstaller);
 
 	public static void findAndApply(Project project) {
 		for (DebofConfiguration debofConfiguration : DebofConfiguration.ALL) {
@@ -66,18 +69,23 @@ public class DebofInstallerData {
 	@Nullable
 	private static InstallerData getInstaller(File file) {
 		try {
-			byte[] installerData = ZipUtils.unpackNullable(file.toPath(), InstallerData.INSTALLER_PATH);
-
-			if (installerData == null) {
-				return null;
-			}
-
-			FabricModJson fabricModJson = FabricModJsonFactory.createFromZip(file.toPath());
-			LOGGER.info("Found installer in mod {} version {}", fabricModJson.getId(), fabricModJson.getModVersion());
-			return InstallerData.fromBytes(installerData, fabricModJson.getModVersion());
+			return INSTALLERS.get(file.toPath());
 		} catch (IOException e) {
 			LOGGER.debug("Failed to read installer data from file '{}'", file, e);
 			return null;
 		}
+	}
+
+	@Nullable
+	private static InstallerData readInstaller(Path file) throws IOException {
+		byte[] installerData = ZipUtils.unpackNullable(file, InstallerData.INSTALLER_PATH);
+
+		if (installerData == null) {
+			return null;
+		}
+
+		FabricModJson fabricModJson = FabricModJsonFactory.createFromZip(file);
+		LOGGER.info("Found installer in mod {} version {}", fabricModJson.getId(), fabricModJson.getModVersion());
+		return InstallerData.fromBytes(installerData, fabricModJson.getModVersion());
 	}
 }

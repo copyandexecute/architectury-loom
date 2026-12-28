@@ -69,6 +69,7 @@ import net.fabricmc.classtweaker.api.ClassTweakerReader;
 import net.fabricmc.classtweaker.api.ClassTweakerWriter;
 import net.fabricmc.classtweaker.visitors.ClassTweakerRemapperVisitor;
 import net.fabricmc.loom.LoomGradleExtension;
+import net.fabricmc.loom.api.mappings.layered.MappingsNamespace;
 import net.fabricmc.loom.build.nesting.JarNester;
 import net.fabricmc.loom.configuration.accesswidener.AccessWidenerFile;
 import net.fabricmc.loom.configuration.mods.ArtifactMetadata;
@@ -204,7 +205,7 @@ public abstract class RemapJarTask extends AbstractRemapJarTask {
 				// or if the refmap should be remapped by mixin at runtime.
 				final var refmapRemapType = mixinAp ? ArtifactMetadata.MixinRemapType.MIXIN : ArtifactMetadata.MixinRemapType.STATIC;
 				params.getManifestAttributes().put(Constants.Manifest.MIXIN_REMAP_TYPE, refmapRemapType.manifestValue());
-			} else if (getModPlatform().get() == ModPlatform.FORGE) {
+			} else if (getModPlatform().get() == ModPlatform.FORGE && !MappingsNamespace.MOJANG.toString().equals(getTargetNamespace().get())) {
 				throw new RuntimeException("Forge must have useLegacyMixinAp enabled");
 			}
 
