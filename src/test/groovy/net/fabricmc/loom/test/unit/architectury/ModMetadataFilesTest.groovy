@@ -107,6 +107,38 @@ class ModMetadataFilesTest extends Specification {
 		modMetadata instanceof ArchitecturyCommonJson
 	}
 
+	def "read the first metadata file in a fixed order"() {
+		given:
+		def files = [
+			'quilt.mod.json',
+			'quilt.mod.json5',
+			'architectury.common.json',
+			'mcmod.info',
+			'META-INF/mods.toml',
+			'META-INF/neoforge.mods.toml',
+		]
+		Files.createDirectories(workingDir.resolve('META-INF'))
+		files.each { workingDir.resolve(it).text = ModsTomlTest.BROKEN_INPUT }
+		workingDir.resolve('quilt.mod.json').text = '{}'
+		workingDir.resolve('quilt.mod.json5').text = '{}'
+		workingDir.resolve('architectury.common.json').text = '{}'
+		when:
+		def order = files.collect {
+			def name = ModMetadataFiles.fromDirectory(workingDir).fileName
+			Files.delete(workingDir.resolve(it))
+			name
+		}
+		then:
+		order == [
+			'quilt.mod.json',
+			'quilt.mod.json',
+			'architectury.common.json',
+			'mcmod.info [erroring]',
+			'mods.toml [erroring]',
+			'neoforge.mods.toml [erroring]',
+		]
+	}
+
 	def "read broken mods.toml from directory"() {
 		given:
 		Files.createDirectories(workingDir.resolve('META-INF'))

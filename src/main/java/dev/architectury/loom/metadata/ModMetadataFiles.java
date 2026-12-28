@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -28,14 +29,16 @@ import net.fabricmc.loom.util.gradle.SourceSetHelper;
  */
 public final class ModMetadataFiles {
 	private static final Logger LOGGER = Logging.getLogger(ModMetadataFiles.class);
-	private static final Map<String, Function<byte[], ModMetadataFile>> SINGLE_FILE_METADATA_TYPES = Map.of(
-			QuiltModJson.FILE_NAME, QuiltModJson::of,
-			QuiltModJson.JSON5_FILE_NAME, convertJson5ToJson(QuiltModJson::of),
-			ArchitecturyCommonJson.FILE_NAME, ArchitecturyCommonJson::of,
-			McmodInfo.FILE_PATH, onError(McmodInfo::of, "Could not load mcmod.info", () -> new ErroringModMetadataFile("mcmod.info")),
-			ModsToml.FILE_PATH, onError(ModsToml::of, "Could not load mods.toml", () -> new ErroringModMetadataFile("mods.toml")),
-			ModsToml.NEOFORGE_FILE_PATH, onError(ModsToml::of, "Could not load neoforge.mods.toml", () -> new ErroringModMetadataFile("neoforge.mods.toml"))
-	);
+	private static final Map<String, Function<byte[], ModMetadataFile>> SINGLE_FILE_METADATA_TYPES = new LinkedHashMap<>();
+
+	static {
+		SINGLE_FILE_METADATA_TYPES.put(QuiltModJson.FILE_NAME, QuiltModJson::of);
+		SINGLE_FILE_METADATA_TYPES.put(QuiltModJson.JSON5_FILE_NAME, convertJson5ToJson(QuiltModJson::of));
+		SINGLE_FILE_METADATA_TYPES.put(ArchitecturyCommonJson.FILE_NAME, ArchitecturyCommonJson::of);
+		SINGLE_FILE_METADATA_TYPES.put(McmodInfo.FILE_PATH, onError(McmodInfo::of, "Could not load mcmod.info", () -> new ErroringModMetadataFile("mcmod.info")));
+		SINGLE_FILE_METADATA_TYPES.put(ModsToml.FILE_PATH, onError(ModsToml::of, "Could not load mods.toml", () -> new ErroringModMetadataFile("mods.toml")));
+		SINGLE_FILE_METADATA_TYPES.put(ModsToml.NEOFORGE_FILE_PATH, onError(ModsToml::of, "Could not load neoforge.mods.toml", () -> new ErroringModMetadataFile("neoforge.mods.toml")));
+	}
 
 	private static <A, B> Function<A, B> onError(Function<A, B> fn, String message, Supplier<B> onError) {
 		return a -> {
