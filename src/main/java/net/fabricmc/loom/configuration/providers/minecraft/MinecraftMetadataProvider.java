@@ -147,8 +147,7 @@ public final class MinecraftMetadataProvider {
 		}
 
 		final Path cacheFile = location.cacheFile(options.userCache());
-		builder.downloadPath(cacheFile);
-		final VersionsManifest manifest = Objects.requireNonNull(VERSION_MANIFESTS.get(cacheFile));
+		final VersionsManifest manifest = Objects.requireNonNull(downloadAndRead(builder, cacheFile, VERSION_MANIFESTS));
 		final VersionsManifest.Version version = manifest.getVersion(options.minecraftVersion());
 
 		if (version != null) {
@@ -169,8 +168,14 @@ public final class MinecraftMetadataProvider {
 
 		final String fileName = getVersionMetaFileName();
 		final Path cacheFile = options.workingDir().resolve(fileName);
-		builder.downloadPath(cacheFile);
-		return VERSION_METAS.get(cacheFile);
+		return downloadAndRead(builder, cacheFile, VERSION_METAS);
+	}
+
+	private static <T> T downloadAndRead(DownloadBuilder builder, Path cacheFile, FileValueCache<T> cache) throws IOException {
+		synchronized (cache) {
+			builder.downloadPath(cacheFile);
+			return cache.get(cacheFile);
+		}
 	}
 
 	private static <T> T readJson(Path file, Class<T> type) throws IOException {

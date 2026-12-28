@@ -26,6 +26,7 @@ package net.fabricmc.loom.test.unit.providers
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicInteger
 
 import org.intellij.lang.annotations.Language
 
@@ -66,6 +67,23 @@ class MinecraftMetadataProviderTest extends DownloadTest {
 		meta.id() == "1.20.1"
 		meta2.id() == "1.20.1"
 		calls == 1
+	}
+
+	def "Parallel projects share one download"() {
+		setup:
+		def calls = new AtomicInteger()
+		server.get("/versionManifest") {
+			calls.incrementAndGet()
+			Thread.sleep(100)
+			it.result(VERSION_MANIFEST_1)
+		}
+
+		when:
+		def ids = (1..16).toList().parallelStream().map { provider("1.20.1").getVersionMeta().id() }.toList()
+
+		then:
+		ids == ["1.20.1"] * 16
+		calls.get() == 1
 	}
 
 	// Tests a fix to https://github.com/FabricMC/fabric-loom/issues/886
