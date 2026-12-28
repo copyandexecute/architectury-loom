@@ -61,8 +61,8 @@ class AccessTransformerServiceTest extends Specification {
 		contents.resolve(AT_PATH).text = "$FIELD\n$WILDCARD\n"
 		ZipUtils.pack(contents, jar)
 
-		try (def tempFiles = new TempFiles()) {
-			return extractor(jar, tempFiles).collectMany { Path.of(it).readLines() }
+		return new TempFiles().withCloseable { tempFiles ->
+			extractor(jar, tempFiles).collectMany { Path.of(it).readLines() }
 		}
 	}
 }
