@@ -28,14 +28,14 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 import dev.architectury.at.io.AccessTransformFormats
-import net.fabricmc.mappingio.MappingReader
-import net.fabricmc.mappingio.tree.MemoryMappingTree
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import spock.lang.Specification
 import spock.lang.TempDir
 
 import net.fabricmc.loom.util.ZipUtils
+import net.fabricmc.mappingio.MappingReader
+import net.fabricmc.mappingio.tree.MemoryMappingTree
 
 class InheritedMethodRemapperTest extends Specification {
 	private static final String MAPPINGS = [

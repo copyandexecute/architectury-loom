@@ -41,17 +41,17 @@ class AccessTransformerValidatorTest extends Specification {
 
 	def "reports only targets that do not exist"() {
 		expect:
-		AccessTransformerValidator.findMissingTargets(jar(), AccessTransformFormats.FML.read(new StringReader(entries.join('\n')))) == missing
+		AccessTransformerValidator.findMissingTargets(jar(), AccessTransformFormats.FML.read(new StringReader(entries))).join(', ') == missing
 
 		where:
-		entries                                                  | missing
-		['public net.minecraft.Example']                         | []
-		['public net.minecraft.Example *']                       | []
-		['public net.minecraft.Example value']                   | []
-		['public-f net.minecraft.Example run(I)V']               | []
-		['public net.minecraft.Gone', 'public net.minecraft.Example value'] | ['net/minecraft/Gone']
-		['public net.minecraft.Example gone']                    | ['net/minecraft/Example gone']
-		['public net.minecraft.Example run(J)V']                 | ['net/minecraft/Example run(J)V']
+		entries                                                         | missing
+		'public net.minecraft.Example'                                  | ''
+		'public net.minecraft.Example *'                                | ''
+		'public net.minecraft.Example value'                            | ''
+		'public-f net.minecraft.Example run(I)V'                        | ''
+		'public net.minecraft.Gone\npublic net.minecraft.Example value' | 'net/minecraft/Gone'
+		'public net.minecraft.Example gone'                             | 'net/minecraft/Example gone'
+		'public net.minecraft.Example run(J)V'                          | 'net/minecraft/Example run(J)V'
 	}
 
 	private Path jar() {
